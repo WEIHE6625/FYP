@@ -1,0 +1,5 @@
+{
+    "5MINUTE_FILE_NAME": "binance_btc_5m.csv",
+    "RAW_FILE_PATH": "data/raw",
+    "PROCESSED_FILE_PATH": "data/processed"
+}

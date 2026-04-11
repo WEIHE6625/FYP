@@ -1,0 +1,7 @@
+{
+    "SYMBOL": "BTCUSDT",
+    "INTERVAL": "5m",
+    "START_DATE": "1 Aug, 2017",
+    "BINANCE_API_KEY": "paste_your_long_api_key_here",
+    "BINANCE_API_SECRET": "paste_your_long_secret_key_here"
+}
