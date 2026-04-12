@@ -2,3 +2,7 @@ numpy
 pandas
 binance
 python-binance
+torch --index-url https://download.pytorch.org/whl/cu126
+optuna
+scikit-learn
+matplotlib

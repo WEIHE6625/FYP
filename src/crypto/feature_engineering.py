@@ -22,22 +22,31 @@ class FeatureEngineer:
         # Patch any missing 5-minute candles
         df.ffill(inplace=True)
 
-        # 1. Base Price Action
+        # Base Price Action
         df = self._add_log_returns(df)
         
-        # 2. Momentum & Oscillators
+        # Momentum & Oscillators
         df = self._add_rsi(df)
         df = self._add_macd(df)
         
-        # 3. Volatility
+        # Volatility
         df = self._add_bollinger_bands(df)
         
-        # 4. Trend Crossovers
+        # Trend Crossovers
         df = self._add_emas(df)
+
+        df = self._filter_data(df)
 
         # Remove empty rows caused by the maximum lookback window (MACD slow = 26)
         df.dropna(inplace=True)
         return df
+    
+    def _filter_data(self, df):
+        useful_columns = [
+            'Close', 'Log_Return', 'Vol_Log_Return', 'RSI_14', 
+            'MACD_Hist', 'BB_PctB', 'BB_Width', 'Dist_EMA_Short', 'Dist_EMA_Long'
+        ]
+        return df[useful_columns]
 
     def _add_log_returns(self, df):
         """Standardizes price movements to be stationary."""

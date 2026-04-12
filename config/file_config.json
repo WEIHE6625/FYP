@@ -1,5 +1,12 @@
 {
+    "GRAPH_PLOT_PATH": "data/plots",
+    "TRAINING_CURVE_FILE_NAME": "training_curve.png",
+    "PREDICTION_FILE_NAME": "predictions.png",
+
     "5MINUTE_FILE_NAME": "binance_btc_5m.csv",
     "RAW_FILE_PATH": "data/raw",
-    "PROCESSED_FILE_PATH": "data/processed"
+    "PROCESSED_FILE_PATH": "data/processed",
+
+    "MODEL_FILE_PATH": "data/models",
+    "CNNLSTM_MODEL_NAME": "cnn_lstm_model"
 }
