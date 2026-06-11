@@ -1,8 +1,8 @@
 import optuna
 import torch
-import torch.nn as nn
 from tqdm import tqdm
 from src.crypto.crypto_network import CryptoNetwork
+from src.crypto.loss_function import DirectionalLoss
 
 class HyperparameterTuner:
     def __init__(self, train_loader, val_loader, input_size, epochs_per_trial=5):
@@ -16,7 +16,7 @@ class HyperparameterTuner:
     def objective(self, trial):
         cnn_filters = trial.suggest_categorical("cnn_filters", [32, 64, 128])
         lstm_hidden = trial.suggest_categorical("lstm_hidden", [32, 64, 128])
-        dropout = trial.suggest_float("dropout", 0.1, 0.4)
+        dropout = trial.suggest_float("dropout", 0.2, 0.5)
         lr = trial.suggest_float("learning_rate", 1e-5, 1e-3, log=True)
 
         model = CryptoNetwork(
@@ -27,7 +27,7 @@ class HyperparameterTuner:
         ).to(self.device)
 
         optimizer = torch.optim.Adam(model.parameters(), lr=lr)
-        criterion = nn.SmoothL1Loss(beta=0.05)
+        criterion = DirectionalLoss()
 
         # Train for a few epochs
         model.train()

@@ -1,9 +1,8 @@
 import pandas as pd
-from binance.client import Client
 
 class DataLoader:
-    def __init__(self, symbol, interval):
-        self.client = Client()
+    def __init__(self, client, symbol, interval):
+        self.client = client
         self.symbol = symbol
         self.interval = interval
 

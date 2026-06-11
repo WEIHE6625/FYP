@@ -1,7 +1,8 @@
-import torch
-import torch.nn as nn
-import copy  # <-- Added to safely copy the best model weights
+import torch    
+import copy
 from tqdm import tqdm
+
+from src.crypto.loss_function import DirectionalLoss
 
 class ModelTrainer:
     def __init__(self, model_name, model_file_path, model, learning_rate=0.001):
@@ -12,12 +13,16 @@ class ModelTrainer:
         
         # Move the model to the GPU
         self.model = model.to(self.device)
-        self.criterion = nn.SmoothL1Loss(beta=0.05)
+        self.criterion = DirectionalLoss()
         
         # Setup the optimizer
         self.optimizer = torch.optim.Adam(self.model.parameters(), lr=learning_rate)
+        # # If the loss doesn't improve for 2 epochs, cut the learning rate in half
+        # self.scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+        #     self.optimizer, mode='min', factor=0.5, patience=2
+        # )
 
-    def train_model(self, train_loader, val_loader, epochs=50, patience=3):
+    def train_model(self, train_loader, val_loader, epochs=50, patience=5):
         
         best_val_loss = float('inf')
         patience_counter = 0
@@ -91,5 +96,6 @@ class ModelTrainer:
         
         if best_model is not None:
             self.model.load_state_dict(best_model)
+            torch.save(best_model, f"{self.model_file_path}/best_{self.model_name}.pth")
             
         return self.model, history

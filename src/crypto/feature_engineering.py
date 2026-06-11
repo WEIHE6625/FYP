@@ -2,7 +2,7 @@ import pandas as pd
 import numpy as np
 
 class FeatureEngineer:
-    def __init__(self, rsi_window=14, macd_fast=12, macd_slow=26, macd_sig=9, bb_window=20, bb_std=2, ema_short=9, ema_long=21):
+    def __init__(self, rsi_window=14, macd_fast=12, macd_slow=26, macd_sig=9, bb_window=20, bb_std=2, ema_short=52, ema_long=208):
         self.rsi_window = rsi_window
         self.macd_fast = macd_fast
         self.macd_slow = macd_slow
