@@ -11,5 +11,3 @@ scikit-learn
 seaborn
 torch
 xgboost
-scipy
-psutil
