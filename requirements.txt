@@ -1,8 +1,13 @@
-numpy
-pandas
-binance
-python-binance
-torch --index-url https://download.pytorch.org/whl/cu126
-optuna
-scikit-learn
+jupyterlab
+ipykernel
+joblib
 matplotlib
+numpy
+optuna
+pandas
+lightning
+pytorch-forecasting
+scikit-learn
+seaborn
+torch
+xgboost
