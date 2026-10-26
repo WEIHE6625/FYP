@@ -11,3 +11,6 @@ scikit-learn
 seaborn
 torch
 xgboost
+
+chronos-forecasting==2.3.2
+peft>=0.18.1,<1
