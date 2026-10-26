@@ -11,3 +11,6 @@ xgboost/reports/
 xgboost/plots/
 
 lightning_logs/
+
+# Generated model reports, plots, and checkpoints
+results/
