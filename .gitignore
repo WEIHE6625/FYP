@@ -6,9 +6,6 @@ __pycache__/
 # Generated Binance datasets, reports, and temporary downloads
 data/
 
-# Generated XGBoost reports and plots
-xgboost/reports/
-xgboost/plots/
 
 lightning_logs/
 
