@@ -11,3 +11,7 @@ lightning_logs/
 
 # Generated model reports, plots, and checkpoints
 results/
+
+# Pinned upstream Kronos source downloaded by the notebook
+.cache/kronos-*/
+
