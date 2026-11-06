@@ -1,0 +1,36 @@
+{
+  "generated_at_utc": "2026-11-06T07:51:06.558623+00:00",
+  "analysis_status": "validation_selected_holdout_untouched",
+  "symbol": "BTCUSDT",
+  "target": "target_log_return_h1",
+  "source_configuration": "F2",
+  "source_feature_count": 83,
+  "selected_configuration": "F3",
+  "selected_feature_count": 10,
+  "selected_features": [
+    "log_return_2h",
+    "sma_ratio_6h",
+    "candle_body",
+    "base_volume_relative_72h",
+    "rsi_14h",
+    "base_volume_std_6h",
+    "base_volume_mean_168h",
+    "ema_ratio_12h",
+    "log_return_168h",
+    "atr_ratio_14h"
+  ],
+  "candidate_sizes": [
+    10,
+    15,
+    20,
+    30,
+    40
+  ],
+  "selection_rule": "smallest candidate within one standard error of the lowest pooled validation MAE",
+  "near_constant_share": 0.995,
+  "absolute_spearman_threshold": 0.95,
+  "ranking_method": "three-repeat 168-hour blocked permutation importance measured by MAE",
+  "selected_size_validation_mae": 0.003266541985751966,
+  "holdout_start_utc": "2025-09-01T00:00:00+00:00",
+  "holdout_loaded": false
+}
