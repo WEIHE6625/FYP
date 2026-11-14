@@ -1,23 +1,25 @@
 {
-  "generated_at_utc": "2026-11-06T07:51:06.558623+00:00",
+  "generated_at_utc": "2026-11-14T04:13:22.124574+00:00",
   "analysis_status": "validation_selected_holdout_untouched",
   "symbol": "BTCUSDT",
   "target": "target_log_return_h1",
+  "target_generation": "in_memory_within_segment_next_close_one_hour_log_return",
+  "target_stored_in_features_csv": false,
   "source_configuration": "F2",
-  "source_feature_count": 83,
+  "source_feature_count": 92,
   "selected_configuration": "F3",
   "selected_feature_count": 10,
   "selected_features": [
-    "log_return_2h",
+    "log_return_6h",
+    "sma_ratio_72h",
     "sma_ratio_6h",
-    "candle_body",
-    "base_volume_relative_72h",
-    "rsi_14h",
-    "base_volume_std_6h",
-    "base_volume_mean_168h",
+    "sma_ratio_3h",
     "ema_ratio_12h",
-    "log_return_168h",
-    "atr_ratio_14h"
+    "bollinger_width_20h",
+    "log_return_2h",
+    "candle_body",
+    "base_volume_mean_168h",
+    "log_return_72h"
   ],
   "candidate_sizes": [
     10,
@@ -30,7 +32,7 @@
   "near_constant_share": 0.995,
   "absolute_spearman_threshold": 0.95,
   "ranking_method": "three-repeat 168-hour blocked permutation importance measured by MAE",
-  "selected_size_validation_mae": 0.003266541985751966,
+  "selected_size_validation_mae": 0.0032666366875525803,
   "holdout_start_utc": "2025-09-01T00:00:00+00:00",
   "holdout_loaded": false
 }

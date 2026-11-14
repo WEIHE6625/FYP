@@ -6,6 +6,8 @@ __pycache__/
 # Generated Binance datasets, reports, and temporary downloads
 data/
 
+feature_selection/
+
 
 lightning_logs/
 

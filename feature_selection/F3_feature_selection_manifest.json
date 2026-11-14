@@ -1,14 +1,15 @@
 {
-  "generated_at_utc": "2026-11-06T07:51:06.573678+00:00",
+  "generated_at_utc": "2026-11-14T04:13:22.132223+00:00",
   "input_file": "data\\processed\\BTCUSDT_1h_2017-09-01_2026-09-01_features.csv",
+  "target_generation": "in_memory_within_segment_next_close_one_hour_log_return",
   "holdout_loaded": false,
   "outputs": [
-    "results\\xgboost\\reports\\F3_selected_features.json",
-    "results\\xgboost\\reports\\F3_filter_log.csv",
-    "results\\xgboost\\reports\\F3_importance_by_fold.csv",
-    "results\\xgboost\\reports\\F3_aggregated_ranking.csv",
-    "results\\xgboost\\reports\\F3_candidate_size_results.csv",
-    "results\\xgboost\\plots\\F3_feature_selection.png"
+    "feature_selection\\F3_selected_features.json",
+    "feature_selection\\F3_filter_log.csv",
+    "feature_selection\\F3_importance_by_fold.csv",
+    "feature_selection\\F3_aggregated_ranking.csv",
+    "feature_selection\\F3_candidate_size_results.csv",
+    "feature_selection\\F3_feature_selection.png"
   ],
   "versions": {
     "python": "3.13.3",
