@@ -5,6 +5,7 @@ __pycache__/
 
 # Generated Binance datasets, reports, and temporary downloads
 data/
+models/
 
 feature_selection/
 
