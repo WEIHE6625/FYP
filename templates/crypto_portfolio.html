@@ -1,0 +1,3 @@
+{% extends "base.html" %}
+{% block title %}Crypto portfolio | Investment Lab{% endblock %}
+{% block content %}<h1>Crypto portfolio</h1><p class="text-secondary">Independent RL-based paper portfolio</p><section class="panel"><div class="eyebrow">INITIAL VIRTUAL CAPITAL</div><div class="metric">${{ '{:,.2f}'.format(account.initial_cash) }}</div><p>Provisional research assumption: fee-free simulation. Real crypto trades may incur costs.</p></section><section class="panel mt-3"><h2>RL policy not connected</h2><p>{{ status }}</p></section>{% endblock %}

@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+*.db*
+logs/*
+data/stock/raw/*
+data/stock/processed/*
+data/crypto/raw/*
+data/crypto/processed/*
+models/stock/*
+models/crypto/*

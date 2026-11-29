@@ -1,0 +1,28 @@
+from pathlib import Path
+import os
+
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parent
+load_dotenv(ROOT / ".env")
+DATABASE_PATH = Path(os.getenv("DATABASE_PATH", str(ROOT / "data/investment.db")))
+STOCK_MODELS = ROOT / "models/stock"
+STOCK_RAW = ROOT / "data/stock/raw/stock_prices.csv"
+STOCK_PANEL = ROOT / "data/stock/processed/panel_features.npz"
+INITIAL_BALANCE = 10000.0
+STOCK_FEE_RATE = 0.001
+CRYPTO_FEE_RATE = 0.0
+STOCK_START_DATE = "2016-01-01"
+TICKERS = [
+    "AAPL", "MSFT", "AMZN", "GOOGL", "META",
+    "NVDA", "JPM", "JNJ", "XOM", "WMT",
+    "AAL", "KSS", "OXY", "VFC", "NWL",
+    "FMC", "SLB", "HAL", "KHC", "CCL",
+]
+HORIZONS = [1, 5, 21, 63, 126, 252]
+MODEL_CONFIGS = {1: (20, 196, 4), 5: (20, 196, 2), 21: (120, 16, 15), 63: (120, 24, 6), 126: (120, 24, 157), 252: (120, 16, 27)}
+PORTFOLIO_HORIZON = 126
+MAX_WEIGHT = 0.20
+RISK_LOOKBACK = 252
+# No candidate is promoted until an acceptance threshold is explicitly configured.
+MAX_VALIDATION_RMSE_RATIO = os.getenv("MAX_VALIDATION_RMSE_RATIO")

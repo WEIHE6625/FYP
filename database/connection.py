@@ -1,0 +1,59 @@
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+import json
+import sqlite3
+from collections.abc import Iterator
+
+import config
+
+
+# Return the current UTC timestamp.
+def utc_now() -> str:
+
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+# Open a connection with foreign keys and a busy timeout.
+def connect(path: Path | None = None) -> sqlite3.Connection:
+
+    database_path = path or config.DATABASE_PATH
+    database_path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(database_path, timeout=30)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys=ON")
+    connection.execute("PRAGMA journal_mode=WAL")
+    connection.execute("PRAGMA busy_timeout=30000")
+
+    return connection
+
+
+# Commit all changes together or roll back on failure.
+@contextmanager
+def transaction(path: Path | None = None, write: bool = False) -> Iterator[sqlite3.Connection]:
+
+    connection = connect(path)
+
+    try:
+        if write:
+            connection.execute("BEGIN IMMEDIATE")
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+# Create the schema and the two independent paper accounts.
+def initialize(path: Path | None = None) -> None:
+
+    with transaction(path) as connection:
+        connection.executescript((Path(__file__).parent / "schema.sql").read_text())
+
+        for asset_type, strategy, fee_rate in [("stock", "max_sharpe", config.STOCK_FEE_RATE), ("crypto", "RL", config.CRYPTO_FEE_RATE)]:
+            connection.execute("""
+                INSERT OR IGNORE INTO accounts (name,asset_type,trading_mode,broker_name,base_currency,initial_cash,strategy,strategy_config_json,created_at,status)
+                VALUES (?,?,'paper','paper','USD',?,?,?,?,'active')
+            """, (f"{asset_type.title()} paper", asset_type, config.INITIAL_BALANCE, strategy, json.dumps({"fee_rate": fee_rate}), utc_now()))

@@ -1,0 +1,37 @@
+from collections.abc import Callable
+import logging
+
+from filelock import FileLock
+
+import config
+from database.connection import initialize, transaction, utc_now
+
+
+# Run each scheduled operation once, recording failures and allowing safe retries.
+def run_job(name: str, period: str, operation: Callable[[], None]) -> None:
+
+    log_directory = config.ROOT / "logs"
+    log_directory.mkdir(exist_ok=True)
+    logging.basicConfig(filename=log_directory / "jobs.log", level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    initialize()
+
+    with FileLock(str(log_directory / "stock_jobs.lock"), timeout=0):
+        with transaction(write=True) as connection:
+            success = connection.execute("SELECT 1 FROM job_runs WHERE asset_type='stock' AND job_name=? AND period_key=? AND status='success'", (name, period)).fetchone()
+            if success:
+                return
+            connection.execute("UPDATE job_runs SET status='failed',finished_at=?,message='Interrupted previous run' WHERE asset_type='stock' AND status='running'", (utc_now(),))
+            attempt = connection.execute("SELECT COALESCE(MAX(attempt),0)+1 FROM job_runs WHERE asset_type='stock' AND job_name=? AND period_key=?", (name, period)).fetchone()[0]
+            run_id = connection.execute("INSERT INTO job_runs(asset_type,job_name,period_key,started_at,status,attempt) VALUES ('stock',?,?,?,'running',?)", (name, period, utc_now(), attempt)).lastrowid
+
+        try:
+            operation()
+        except Exception as error:
+            logging.exception("%s failed", name)
+            with transaction(write=True) as connection:
+                connection.execute("UPDATE job_runs SET status='failed',finished_at=?,message=? WHERE job_run_id=?", (utc_now(), str(error), run_id))
+            raise
+        else:
+            with transaction(write=True) as connection:
+                connection.execute("UPDATE job_runs SET status='success',finished_at=? WHERE job_run_id=?", (utc_now(), run_id))
+            logging.info("%s completed for %s", name, period)

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Overview | Investment Lab{% endblock %}
+{% block content %}
+<h1>Investment overview</h1>
+<p class="text-secondary">Independent stock and cryptocurrency paper portfolios.</p>
+<div class="account-grid">
+    {% for account in accounts %}
+    <section class="panel">
+        <div class="eyebrow">{{ account.asset_type | upper }} ACCOUNT</div>
+        <h2>{{ account.name }}</h2>
+        <div class="metric">{{ '${:,.2f}'.format(account.equity) if account.equity is not none else '—' }}</div>
+        <p class="text-secondary">{{ 'Valued ' ~ account.valuation if account.valuation else 'Not yet valued · initial balance if untraded' }}</p>
+        <dl class="details"><dt>Available cash</dt><dd>${{ '{:,.2f}'.format(account.cash) }}</dd><dt>Realized return</dt><dd>{{ '{:.2f}%'.format(account.return_pct) if account.return_pct is not none else '—' }}</dd><dt>Active training cutoff</dt><dd>{{ account.model or 'Not connected' }}</dd><dt>Planned rebalance</dt><dd>{{ account.next_rebalance or 'Not scheduled' }}</dd></dl>
+        <a href="{{ url_for(account.asset_type ~ '.portfolio') }}">View portfolio</a>
+    </section>
+    {% endfor %}
+</div>
+<section class="panel mt-4"><h2>Recent automation jobs</h2>
+{% if jobs %}<div class="table-responsive"><table class="table"><thead><tr><th>Job</th><th>Period</th><th>Status</th><th>Message</th></tr></thead><tbody>{% for job in jobs %}<tr><td>{{ job.job_name }}</td><td>{{ job.period_key }}</td><td>{{ job.status }}</td><td>{{ job.message or '—' }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty">No scheduled jobs have run.</p>{% endif %}</section>
+{% endblock %}

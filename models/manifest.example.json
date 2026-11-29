@@ -1,0 +1,16 @@
+{
+    "release_id": "example-only",
+    "tickers": ["AAPL", "MSFT", "AMZN", "GOOGL", "META", "NVDA", "JPM", "JNJ", "XOM", "WMT", "AAL", "KSS", "OXY", "VFC", "NWL", "FMC", "SLB", "HAL", "KHC", "CCL"],
+    "return_unit": "percentage_points",
+    "training_cutoff": "2023-12-29",
+    "trained_at": "2024-01-01T00:00:00+00:00",
+    "parity_verified": false,
+    "models": [
+        {"horizon": 1, "artifact": "return_1d/model.json", "settings": "return_1d/settings.json", "artifact_sha256": "REPLACE", "settings_sha256": "REPLACE"},
+        {"horizon": 5, "artifact": "return_5d/model.json", "settings": "return_5d/settings.json", "artifact_sha256": "REPLACE", "settings_sha256": "REPLACE"},
+        {"horizon": 21, "artifact": "return_21d/model.json", "settings": "return_21d/settings.json", "artifact_sha256": "REPLACE", "settings_sha256": "REPLACE"},
+        {"horizon": 63, "artifact": "return_63d/model.json", "settings": "return_63d/settings.json", "artifact_sha256": "REPLACE", "settings_sha256": "REPLACE"},
+        {"horizon": 126, "artifact": "return_126d/model.json", "settings": "return_126d/settings.json", "artifact_sha256": "REPLACE", "settings_sha256": "REPLACE"},
+        {"horizon": 252, "artifact": "return_252d/model.json", "settings": "return_252d/settings.json", "artifact_sha256": "REPLACE", "settings_sha256": "REPLACE"}
+    ]
+}
