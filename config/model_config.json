@@ -1,6 +1,0 @@
-{
-    "cnn_filters": 128,
-    "lstm_hidden": 128,
-    "dropout": 0.2770404477193671,
-    "learning_rate": 8.393923847438788e-05
-}
