@@ -1,45 +1,80 @@
 from flask import Blueprint, render_template, request, abort
-import numpy as np
 import pandas as pd
 
 import config
 from database.connection import transaction
+from services.stock.backtest import run_backtest
+from services.stock.history import forecast_metrics, historical_forecast, price_chart
 from services.trading.paper_broker import PaperBroker
 from services.trading.valuation import performance
 
 routes = Blueprint("stock", __name__, url_prefix="/stock")
 
 
-# Display forecasts and mature-label metrics for a selected symbol and horizon.
+# Display historical model forecasts or the latest stored paper-account forecasts.
 @routes.get("/prediction")
 def prediction() -> str:
 
     symbol = request.args.get("symbol", "AAPL")
     horizon = request.args.get("horizon", default=126, type=int)
-    if symbol not in config.TICKERS or horizon not in config.HORIZONS:
-        abort(400, "Unsupported stock or horizon.")
+    mode = request.args.get("mode", "historical")
+    origin = request.args.get("origin") or None
 
-    with transaction() as connection:
-        history = connection.execute("""
-            SELECT p.*,m.release_id,m.status AS model_status FROM predictions p JOIN model_versions m ON p.model_version_id=m.model_version_id
-            WHERE p.asset_type='stock' AND p.symbol=? AND p.horizon=? ORDER BY p.origin_at DESC,p.prediction_id DESC LIMIT 250
-        """, (symbol, horizon)).fetchall()
-        latest = next((row for row in history if row["model_status"] == "active"), None)
-        # Use the first issued version per origin rather than counting multiple refits twice.
-        matured = connection.execute("""
-            SELECT predicted_return_pct,actual_return_pct FROM predictions p WHERE asset_type='stock' AND symbol=? AND horizon=? AND actual_return_pct IS NOT NULL
-            AND prediction_id=(SELECT MIN(prediction_id) FROM predictions WHERE asset_type=p.asset_type AND symbol=p.symbol AND horizon=p.horizon AND origin_at=p.origin_at)
-        """, (symbol, horizon)).fetchall()
+    if symbol not in config.TICKERS or horizon not in config.HORIZONS or mode not in ("historical", "current"):
+        abort(400, "Unsupported stock, forecast horizon or prediction mode.")
 
-    metrics = None
-    if matured:
-        predicted = np.array([row[0] for row in matured])
-        actual = np.array([row[1] for row in matured])
-        positive, negative = actual > 0, actual < 0
-        balanced = float((np.mean(predicted[positive] > 0) + np.mean(predicted[negative] < 0)) / 2 * 100) if positive.any() and negative.any() else None
-        metrics = {"count": len(actual), "mae": float(np.mean(abs(predicted - actual))), "rmse": float(np.sqrt(np.mean((predicted - actual) ** 2))), "da": float(np.mean(np.sign(predicted) == np.sign(actual)) * 100), "balanced": balanced}
+    latest, metrics, chart = None, None, None
+    history = []
+    error, chart_error = None, None
+    minimum_date, maximum_date = None, None
 
-    return render_template("stock_prediction.html", symbol=symbol, horizon=horizon, tickers=config.TICKERS, horizons=config.HORIZONS, latest=latest, history=history, metrics=metrics)
+    try:
+        if mode == "historical":
+            result = historical_forecast(symbol, horizon, origin)
+            latest, history = result["latest"], result["history"]
+            origin = result["origin"]
+            minimum_date, maximum_date = result["minimum_date"], result["maximum_date"]
+        else:
+            with transaction() as connection:
+                history = [dict(row) for row in connection.execute("""
+                    SELECT p.*,m.release_id,m.status AS model_status,m.training_cutoff
+                    FROM predictions p JOIN model_versions m ON p.model_version_id=m.model_version_id
+                    WHERE p.asset_type='stock' AND p.symbol=? AND p.horizon=?
+                    ORDER BY p.origin_at DESC,p.prediction_id DESC LIMIT 250
+                """, (symbol, horizon))]
+
+            latest = next((row for row in history if row["model_status"] == "active"), None)
+            # Count each origin only once, using the first issued version.
+            unique = {row["origin_at"]: row for row in history}
+            history = list(unique.values())
+
+        metrics = forecast_metrics(history)
+    except (ValueError, OSError, KeyError, RuntimeError) as exception:
+        error = str(exception)
+
+    if latest:
+        try:
+            chart = price_chart(symbol, horizon, latest)
+        except (ValueError, OSError, KeyError) as exception:
+            chart_error = str(exception)
+
+    return render_template("stock_prediction.html", symbol=symbol, horizon=horizon, tickers=config.TICKERS, horizons=config.HORIZONS, latest=latest, history=history, metrics=metrics, chart=chart, chart_error=chart_error, error=error, mode=mode, origin=origin, minimum_date=minimum_date, maximum_date=maximum_date)
+
+
+# Run an isolated historical simulation only when the user submits the settings.
+@routes.get("/backtesting")
+def backtesting() -> str:
+
+    settings = {"start": request.args.get("start", "2024-01-02"), "end": request.args.get("end", "2025-12-31"), "capital": request.args.get("capital", "10000"), "horizon": request.args.get("horizon", "126"), "frequency": request.args.get("frequency", "monthly"), "fee": request.args.get("fee", "0.10")}
+    result, error = None, None
+
+    if request.args.get("run") == "1":
+        try:
+            result = run_backtest(settings["start"], settings["end"], float(settings["capital"]), int(settings["horizon"]), settings["frequency"], float(settings["fee"]) / 100)
+        except (ValueError, OSError, KeyError, RuntimeError, OverflowError) as exception:
+            error = str(exception)
+
+    return render_template("stock_backtesting.html", settings=settings, horizons=config.HORIZONS, result=result, error=error)
 
 
 # Display actual ledger balances separately from target weights.
@@ -54,13 +89,12 @@ def portfolio() -> str:
         rebalance = connection.execute("SELECT * FROM rebalances WHERE account_id=? ORDER BY rebalance_id DESC LIMIT 1", (account_id,)).fetchone()
         allocations = connection.execute("SELECT * FROM allocations WHERE rebalance_id=? ORDER BY target_weight DESC", (rebalance["rebalance_id"],)).fetchall() if rebalance else []
         trades = PaperBroker(connection).get_transactions(account_id, "")[-50:][::-1]
-        jobs = connection.execute("SELECT * FROM job_runs WHERE asset_type='stock' ORDER BY job_run_id DESC LIMIT 5").fetchall()
 
     actual_weights = {}
     if holdings and equity and config.STOCK_RAW.exists():
         bars = pd.read_csv(config.STOCK_RAW, dtype={"date": str})
-        prices = bars[bars["date"] == equity[-1]["valuation_date"]].set_index("symbol")["close"].to_dict()
+        prices = bars[bars["date"] == equity[-1]["valuation_date"]].set_index("ticker")["close"].to_dict()
         if equity[-1]["equity"] > 0 and all(symbol in prices for symbol in holdings):
             actual_weights = {symbol: quantity * prices[symbol] / equity[-1]["equity"] for symbol, quantity in holdings.items()}
 
-    return render_template("stock_portfolio.html", actual_weights=actual_weights, account=account, cash=cash, holdings=holdings, equity=equity, rebalance=rebalance, allocations=allocations, trades=trades, metrics=performance(equity, 252), chart_data=[dict(row) for row in equity], jobs=jobs)
+    return render_template("stock_portfolio.html", actual_weights=actual_weights, account=account, cash=cash, holdings=holdings, equity=equity, rebalance=rebalance, allocations=allocations, trades=trades, metrics=performance(equity, 252), chart_data=[dict(row) for row in equity])

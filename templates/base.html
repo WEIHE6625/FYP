@@ -4,30 +4,33 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}Investment Lab{% endblock %}</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script>try { document.documentElement.dataset.bsTheme = localStorage.getItem("investment-theme") === "dark" ? "dark" : "light"; } catch (error) {}</script>
     <script defer src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
     <script defer src="{{ url_for('static', filename='js/app.js') }}"></script>
 </head>
 <body>
     <aside class="sidebar">
-        <div class="brand">Investment<span>Lab</span></div>
-        <div class="small text-secondary mb-4">FYP · Paper trading</div>
+        <a class="brand" href="{{ url_for('dashboard.dashboard') }}">Investment Lab</a>
+        <p class="muted small">Forecasting and portfolio research</p>
         <nav aria-label="Main navigation">
-            <a class="{{ 'selected' if request.endpoint == 'dashboard.dashboard' }}" href="{{ url_for('dashboard.dashboard') }}">Overview</a>
-            <div class="nav-label">STOCK</div>
-            <a class="{{ 'selected' if request.endpoint == 'stock.prediction' }}" href="{{ url_for('stock.prediction') }}">Predictions</a>
-            <a class="{{ 'selected' if request.endpoint == 'stock.portfolio' }}" href="{{ url_for('stock.portfolio') }}">Portfolio</a>
-            <div class="nav-label">CRYPTO</div>
-            <a class="{{ 'selected' if request.endpoint == 'crypto.prediction' }}" href="{{ url_for('crypto.prediction') }}">Predictions</a>
-            <a class="{{ 'selected' if request.endpoint == 'crypto.portfolio' }}" href="{{ url_for('crypto.portfolio') }}">Portfolio</a>
+            <a class="{{ 'selected' if request.endpoint == 'dashboard.dashboard' }}" href="{{ url_for('dashboard.dashboard') }}">Dashboard</a>
+            <div class="nav-label">Stocks</div>
+            <a class="{{ 'selected' if request.endpoint == 'stock.prediction' }}" href="{{ url_for('stock.prediction') }}">Stock prediction</a>
+            <a class="{{ 'selected' if request.endpoint == 'stock.portfolio' }}" href="{{ url_for('stock.portfolio') }}">Stock portfolio</a>
+            <a class="{{ 'selected' if request.endpoint == 'stock.backtesting' }}" href="{{ url_for('stock.backtesting') }}">Stock backtesting</a>
+            <div class="nav-label">Crypto</div>
+            <a class="{{ 'selected' if request.endpoint == 'crypto.prediction' }}" href="{{ url_for('crypto.prediction') }}">Crypto prediction</a>
+            <a class="{{ 'selected' if request.endpoint == 'crypto.portfolio' }}" href="{{ url_for('crypto.portfolio') }}">Crypto portfolio</a>
+            <div class="nav-label">System</div>
+            <a class="{{ 'selected' if request.endpoint == 'dashboard.status' }}" href="{{ url_for('dashboard.status') }}">Data &amp; model status</a>
         </nav>
-        <button id="theme-toggle" class="btn btn-outline-secondary btn-sm mt-4" type="button">Switch theme</button>
+        <button id="theme-toggle" class="secondary theme-toggle" type="button">Dark mode</button>
     </aside>
     <main>
-        <header class="topbar"><span>Research &amp; decision support</span><span class="paper-label">SIMULATION ONLY</span></header>
+        <header class="topbar"><span>Investment research</span><span class="mode-label">Simulation only</span></header>
         {% block content %}{% endblock %}
-        <footer>Educational simulation · No real orders or guaranteed returns.</footer>
+        <footer>Educational simulation · No real orders or guaranteed returns</footer>
     </main>
 </body>
 </html>

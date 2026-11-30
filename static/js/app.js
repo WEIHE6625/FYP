@@ -1,25 +1,120 @@
 const root = document.documentElement;
-const toggle = document.getElementById("theme-toggle");
+const themeToggle = document.getElementById("theme-toggle");
+let priceChartType = "line";
 
-function drawCharts() {
-    const source = document.getElementById("equity-data");
-    if (!source) return;
-    if (!window.Plotly) {
-        document.getElementById("equity-chart").textContent = "Chart library unavailable. Check your internet connection.";
-        return;
-    }
-    const records = JSON.parse(source.textContent);
-    const dates = records.map(row => row.valuation_date);
-    const dark = root.dataset.bsTheme === "dark";
-    const layout = {margin: {l: 60, r: 15, t: 15, b: 40}, height: 280, paper_bgcolor: "transparent", plot_bgcolor: "transparent", font: {color: dark ? "#dce5ee" : "#35414e"}, xaxis: {type: "date"}, yaxis: {title: "Equity (USD)"}};
-    Plotly.react("equity-chart", [{x: dates, y: records.map(row => row.equity), type: "scatter", mode: "lines+markers", line: {color: "#279987"}}], layout, {responsive: true, displayModeBar: false});
-    Plotly.react("drawdown-chart", [{x: dates, y: records.map(row => row.drawdown_pct), type: "scatter", fill: "tozeroy", line: {color: "#bb6370"}}], {...layout, height: 200, yaxis: {title: "Drawdown (%)"}}, {responsive: true, displayModeBar: false});
+// Read chart data from the server-rendered JSON elements.
+function readData(id) {
+    const source = document.getElementById(id);
+    return source ? JSON.parse(source.textContent) : null;
 }
 
-root.dataset.bsTheme = localStorage.getItem("investment-theme") === "dark" ? "dark" : "light";
-if (toggle) toggle.addEventListener("click", () => {
+// Use the same chart palette and typography in both themes.
+function chartLayout(height, yTitle) {
+    const style = getComputedStyle(root);
+    const line = style.getPropertyValue("--line").trim();
+    return {
+        height, margin: {l: 68, r: 20, t: 24, b: 52},
+        paper_bgcolor: "transparent", plot_bgcolor: "transparent",
+        font: {family: "Segoe UI, system-ui, sans-serif", size: 12, color: style.getPropertyValue("--secondary").trim()},
+        xaxis: {type: "date", gridcolor: line, rangeslider: {visible: false}},
+        yaxis: {title: {text: yTitle}, gridcolor: line, zerolinecolor: line, tickformat: ",.2f"},
+        legend: {orientation: "h", y: -0.18}, hovermode: "x unified"
+    };
+}
+
+// Render a chart or leave a useful message when the CDN is unavailable.
+function renderChart(id, traces, layout) {
+    const element = document.getElementById(id);
+    if (!element) return;
+    if (!window.Plotly) {
+        element.textContent = "Chart library unavailable. Check your internet connection. The tables remain available.";
+        return;
+    }
+    Plotly.react(element, traces, layout, {responsive: true, displaylogo: false, displayModeBar: false});
+}
+
+// Display observed close or OHLC and the direct forecast endpoint, not invented future candles.
+function drawPrice() {
+    const data = readData("price-data");
+    if (!data) return;
+    const dark = root.dataset.bsTheme === "dark";
+    const accent = dark ? "#8abbd3" : "#245b78";
+    const observed = priceChartType === "candle"
+        ? {x: data.dates, open: data.open, high: data.high, low: data.low, close: data.close, type: "candlestick", name: "Actual adjusted OHLC", increasing: {line: {color: "#34845e"}}, decreasing: {line: {color: "#b54e4e"}}}
+        : {x: data.dates, y: data.close, type: "scatter", mode: "lines", name: "Actual adjusted close", line: {color: dark ? "#d5dbe0" : "#353e48", width: 2}};
+    const traces = [observed];
+
+    if (data.predicted_price !== null) {
+        traces.push({x: [data.origin, data.target], y: [data.origin_price, data.predicted_price], type: "scatter", mode: "lines+markers", name: "Predicted endpoint (guide)", line: {color: accent, dash: "dash", width: 2}, marker: {size: 7}, hovertemplate: "%{x}<br>%{y:.2f} USD<extra>Endpoint guide</extra>"});
+    }
+
+    const layout = chartLayout(360, "Adjusted price (USD)");
+    layout.xaxis.range = [data.dates[0], data.target];
+    layout.shapes = [
+        {type: "rect", xref: "x", yref: "paper", x0: data.origin, x1: data.target, y0: 0, y1: 1, fillcolor: dark ? "rgba(138,187,211,.09)" : "rgba(36,91,120,.08)", line: {width: 0}, layer: "below"},
+        ...[data.origin, data.target].map(date => ({type: "line", xref: "x", yref: "paper", x0: date, x1: date, y0: 0, y1: 1, line: {color: accent, width: 1, dash: "dot"}}))
+    ];
+    layout.annotations = [
+        {x: data.origin, y: 1, yref: "paper", text: "Origin", showarrow: false, yanchor: "bottom"},
+        {x: data.target, y: 1, yref: "paper", text: "Target", showarrow: false, yanchor: "bottom"}
+    ];
+    renderChart("price-chart", traces, layout);
+}
+
+// Draw the current account and backtest charts independently.
+function drawCharts() {
+    const accent = root.dataset.bsTheme === "dark" ? "#8abbd3" : "#245b78";
+    const equity = readData("equity-data");
+    const backtest = readData("backtest-data");
+    drawPrice();
+
+    if (equity) {
+        const dates = equity.map(row => row.valuation_date);
+        renderChart("equity-chart", [{x: dates, y: equity.map(row => row.equity), type: "scatter", mode: "lines+markers", name: "Portfolio", line: {color: accent, width: 2}}], chartLayout(300, "Equity (USD)"));
+        renderChart("drawdown-chart", [{x: dates, y: equity.map(row => row.drawdown_pct), type: "scatter", mode: "lines", line: {color: "#b54e4e"}}], chartLayout(180, "Drawdown (%)"));
+    }
+
+    if (backtest) {
+        const dates = backtest.map(row => row.date);
+        const series = [{key: "portfolio", name: "Maximum Sharpe", color: accent, dash: "solid"}, {key: "spy", name: "SPY", color: "#84919b", dash: "dash"}, {key: "equal", name: "Equal weight", color: "#a8a6a0", dash: "dot"}];
+        renderChart("backtest-chart", series.map(item => ({x: dates, y: backtest.map(row => row[item.key]), type: "scatter", mode: "lines", name: item.name, line: {color: item.color, dash: item.dash, width: item.key === "portfolio" ? 2.5 : 1.5}})), chartLayout(360, "Equity (USD)"));
+        renderChart("backtest-drawdown", [{x: dates, y: backtest.map(row => row.drawdown), type: "scatter", mode: "lines", name: "Drawdown", line: {color: "#b54e4e"}}], chartLayout(180, "Drawdown (%)"));
+    }
+}
+
+// Keep the theme toggle and chart controls accessible.
+function updateThemeLabel() {
+    if (themeToggle) themeToggle.textContent = root.dataset.bsTheme === "dark" ? "Light mode" : "Dark mode";
+}
+
+if (themeToggle) themeToggle.addEventListener("click", () => {
     root.dataset.bsTheme = root.dataset.bsTheme === "dark" ? "light" : "dark";
-    localStorage.setItem("investment-theme", root.dataset.bsTheme);
+    try { localStorage.setItem("investment-theme", root.dataset.bsTheme); } catch (error) {}
+    updateThemeLabel();
     drawCharts();
 });
+
+const lineButton = document.getElementById("line-chart-button");
+const candleButton = document.getElementById("candle-chart-button");
+function selectChart(type) {
+    priceChartType = type;
+    for (const [button, selected] of [[lineButton, type === "line"], [candleButton, type === "candle"]]) {
+        if (button) {
+            button.classList.toggle("active", selected);
+            button.setAttribute("aria-pressed", String(selected));
+        }
+    }
+    drawPrice();
+}
+if (lineButton) lineButton.addEventListener("click", () => selectChart("line"));
+if (candleButton) candleButton.addEventListener("click", () => selectChart("candle"));
+
+const predictionMode = document.getElementById("prediction-mode");
+if (predictionMode) {
+    const origin = predictionMode.form.elements.origin;
+    const updateOrigin = () => { origin.disabled = predictionMode.value === "current"; };
+    predictionMode.addEventListener("change", updateOrigin);
+    updateOrigin();
+}
+updateThemeLabel();
 drawCharts();

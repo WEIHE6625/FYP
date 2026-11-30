@@ -22,10 +22,38 @@ def target_session(origin: str, horizon: int) -> str:
     return target.strftime("%Y-%m-%d")
 
 
+# Read either original exported settings or application-generated settings.
+def load_settings(path: Path) -> dict:
+
+    settings = json.loads(path.read_text())
+    if "input_window_days" in settings:
+        settings["window"] = settings["input_window_days"]
+    if "parameters" in settings:
+        settings["params"] = settings["parameters"]
+
+    return settings
+
+
 # Check a release's files and expected dimensions before activation.
 def inspect_release(folder: Path) -> tuple[dict, list[dict]]:
 
     manifest = json.loads((folder / "manifest.json").read_text())
+
+    if "ticker_order" in manifest:
+        original = manifest
+        entries = []
+        for horizon, entry in original["models"].items():
+            artifact, settings_path = entry["model"], entry["settings"]
+            entries.append({"horizon": int(horizon), "artifact": artifact, "settings": settings_path, "artifact_sha256": original["hashes"][artifact], "settings_sha256": original["hashes"][settings_path]})
+
+        # The export records an exclusive fitting cutoff, but no exact training timestamp.
+        cutoff = (pd.Timestamp(original["training_cutoff_exclusive"]) - pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+        manifest = {"release_id": folder.name, "tickers": original["ticker_order"], "return_unit": original["return_unit"], "training_cutoff": cutoff, "trained_at": utc_now(), "models": entries, "parity_verified": False}
+        marker = folder / "parity_check.json"
+        if marker.exists():
+            evidence = json.loads(marker.read_text())
+            manifest["parity_verified"] = evidence.get("manifest_sha256") == hashlib.sha256((folder / "manifest.json").read_bytes()).hexdigest() and evidence.get("passed") is True
+
 
     if manifest["tickers"] != config.TICKERS or manifest["return_unit"] != "percentage_points":
         raise ValueError("Release stock order or return unit is incompatible.")
@@ -41,7 +69,7 @@ def inspect_release(folder: Path) -> tuple[dict, list[dict]]:
             if not path.is_relative_to(folder.resolve()) or hashlib.sha256(path.read_bytes()).hexdigest() != entry[f"{key}_sha256"]:
                 raise ValueError(f"Invalid artifact path or checksum: {entry[key]}")
 
-        settings = json.loads((folder / entry["settings"]).read_text())
+        settings = load_settings(folder / entry["settings"])
         window, count, rounds = config.MODEL_CONFIGS[entry["horizon"]]
         names = settings["refit_selected_features"]
         if settings["window"] != window or len(names) != count or len(set(names)) != count or settings["selected_step"] != rounds:
@@ -62,6 +90,11 @@ def activate_release(connection: sqlite3.Connection, folder: Path) -> None:
     if manifest.get("parity_verified") is not True:
         raise ValueError("Frozen prediction parity must be verified before activation.")
 
+    if "ticker_order" in json.loads((folder / "manifest.json").read_text()):
+        marker = json.loads((folder / "parity_check.json").read_text())
+        if hashlib.sha256(config.STOCK_PANEL.read_bytes()).hexdigest() != marker.get("panel_sha256"):
+            raise ValueError("Import the verified original release before refreshing historical data.")
+
     connection.execute("UPDATE model_versions SET status='retired' WHERE asset_type='stock' AND status='active'")
 
     for entry in entries:
@@ -77,7 +110,7 @@ def predict_latest(connection: sqlite3.Connection, panel: dict) -> int:
 
     models = connection.execute("SELECT * FROM model_versions WHERE asset_type='stock' AND status='active' ORDER BY horizon").fetchall()
     if [row["horizon"] for row in models] != config.HORIZONS:
-        raise RuntimeError("No complete active stock release. Import Project A models first.")
+        raise RuntimeError("No complete active stock release. Import the verified stock models first.")
 
     date_index = len(panel["dates"]) - 1
     origin = str(panel["dates"][date_index])[:10]
@@ -86,7 +119,7 @@ def predict_latest(connection: sqlite3.Connection, panel: dict) -> int:
     for row in models:
         if row["training_cutoff"][:10] > origin:
             raise ValueError("Model training cutoff is later than forecast origin.")
-        settings = json.loads(Path(row["settings_path"]).read_text())
+        settings = load_settings(Path(row["settings_path"]))
         matrix = build_matrix(panel, date_index, settings["window"], settings["refit_selected_features"])
         model = xgb.Booster()
         model.load_model(row["artifact_path"])

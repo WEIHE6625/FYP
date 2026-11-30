@@ -26,3 +26,10 @@ MAX_WEIGHT = 0.20
 RISK_LOOKBACK = 252
 # No candidate is promoted until an acceptance threshold is explicitly configured.
 MAX_VALIDATION_RMSE_RATIO = os.getenv("MAX_VALIDATION_RMSE_RATIO")
+
+MARKET_TICKER = "SPY"
+FEATURE_COUNT = 196
+WINDOWS = [20, 60, 120]
+WARMUP_DAYS = 252
+SEED = 42
+N_JOBS = 4

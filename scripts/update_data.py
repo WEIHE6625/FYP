@@ -15,6 +15,12 @@ def main() -> None:
 
     def update() -> None:
 
+        # Check activation before replacing the frozen historical snapshot.
+        with transaction() as connection:
+            horizons = [row[0] for row in connection.execute("SELECT horizon FROM model_versions WHERE asset_type='stock' AND status='active' ORDER BY horizon")]
+            if horizons != config.HORIZONS:
+                raise RuntimeError("Activate the six verified stock models before updating market data.")
+
         bars = download_prices()
         regenerate_panel()
         panel = load_panel()

@@ -30,7 +30,8 @@ def download_prices() -> pd.DataFrame:
     end = (pd.Timestamp(cutoff) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
     tickers = config.TICKERS + ["SPY"]
     raw = yf.download(tickers, start=config.STOCK_START_DATE, end=end, auto_adjust=False, progress=False)
-    expected = xcals.get_calendar("XNYS", start=config.STOCK_START_DATE).sessions_in_range(config.STOCK_START_DATE, cutoff).tz_localize(None)
+    calendar = xcals.get_calendar("XNYS", start=config.STOCK_START_DATE)
+    expected = calendar.sessions_in_range(calendar.first_session, cutoff).tz_localize(None)
     frames = []
 
     for symbol in tickers:
@@ -39,14 +40,14 @@ def download_prices() -> pd.DataFrame:
         if bars[required].isna().any().any() or (bars[["Close", "Adj Close"]] <= 0).any().any():
             raise ValueError(f"Missing or invalid market sessions for {symbol}; no future fill permitted.")
         ratio = bars["Adj Close"] / bars["Close"]
-        frame = pd.DataFrame({"date": bars.index.strftime("%Y-%m-%d"), "symbol": symbol, "open": bars["Open"].to_numpy() * ratio.to_numpy(), "high": bars["High"].to_numpy() * ratio.to_numpy(), "low": bars["Low"].to_numpy() * ratio.to_numpy(), "close": bars["Adj Close"].to_numpy(), "raw_close": bars["Close"].to_numpy(), "volume": bars["Volume"].to_numpy()})
+        frame = pd.DataFrame({"date": bars.index.strftime("%Y-%m-%d"), "ticker": symbol, "open": bars["Open"].to_numpy() * ratio.to_numpy(), "high": bars["High"].to_numpy() * ratio.to_numpy(), "low": bars["Low"].to_numpy() * ratio.to_numpy(), "close": bars["Adj Close"].to_numpy(), "raw_close": bars["Close"].to_numpy(), "volume": bars["Volume"].to_numpy()})
         frames.append(frame)
 
-    output = pd.concat(frames, ignore_index=True).sort_values(["date", "symbol"])
+    output = pd.concat(frames, ignore_index=True).sort_values(["date", "ticker"])
     # Do not silently change the price basis of already-held virtual units.
     if config.STOCK_RAW.exists():
         previous = pd.read_csv(config.STOCK_RAW, dtype={"date": str})
-        overlap = previous.merge(output, on=["date", "symbol"], suffixes=("_old", "_new"))
+        overlap = previous.merge(output, on=["date", "ticker"], suffixes=("_old", "_new"))
         if not overlap.empty and not np.allclose(overlap["close_old"], overlap["close_new"], rtol=1e-5, atol=1e-5):
             from database.connection import transaction
             with transaction() as connection:

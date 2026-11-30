@@ -1,96 +1,65 @@
-# Investment Lab — Project B
+# Investment Lab
 
-Local Flask / SQLite investment application for educational paper trading. This is an initial implementation, not a production trading system. No real orders, no login, no payment gateway, no fake market results.
+A standalone Flask application for stock return forecasting, historical portfolio simulations and independent stock/crypto paper accounts. No separate research workspace is required.
 
-## 1. Setup (Windows PowerShell)
+Frontend design approach: adapted from [Unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky (CC BY 4.0). The interface uses restrained typography, aligned financial tables, one muted accent and meaningful chart colors. No new frontend framework or runtime dependency is required.
 
-Recommended: Python 3.11 or 3.12, 64-bit. Extract the ZIP, open PowerShell in the `investment_app` folder, and run:
+## Apply the source update
 
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe app.py
-```
-
-Open http://127.0.0.1:5000. SQLite creates `data/investment.db` automatically with separate USD 10,000 stock and crypto paper accounts. Stop with Ctrl+C. No separate SQLite installation is required. Bootstrap and Plotly are loaded from CDNs; internet access is required for those assets. The dashboard displays empty states until real artifacts/data are connected.
+1. Back up the entire existing application folder, especially `data/` and `models/`.
+2. Extract the source update ZIP into that folder (the folder containing `app.py`) and replace matching files. Do not extract into a new empty folder. The ZIP contains source changes, not trained model binaries or market data.
+3. Check that `data/stock/raw/stock_prices.csv` exists. If the file is named `stock_price.csv` instead, rename it to `stock_prices.csv`. Retain the original snapshot in your backup.
+4. Keep `data/stock/processed/panel_features.npz`, `feature_list.csv`, the raw metadata, the SQLite database, and the six model/settings pairs under `models/stock/releases/original/`.
+5. Activate your existing virtual environment and install dependencies if necessary:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m pytest -q
+python app.py
 ```
 
-## 2. Directory layout
+Open http://127.0.0.1:5000. If there is no virtual environment, create it first using `python -m venv .venv` (Python 3.12 recommended). Plotly is loaded from its CDN; charts need internet access. The rest of the UI and historical calculations work with stored local data.
 
-- `app.py`, `config.py`: app initialization and centralized settings.
-- `routes/`: read-only Flask pages for overview, prediction and portfolio.
-- `services/stock/`: download, feature integration, panel, model import/prediction, training and optimizer.
-- `services/crypto/`: explicit teammate adapter contract; not yet connected.
-- `services/trading/`: broker interface, simulated fills, fees, execution, valuation.
-- `database/`: SQLite connection and nine-table schema.
-- `scripts/`: import and scheduled job entrypoints.
-- `templates/`, `static/`: Jinja, Bootstrap, Plotly, light/dark mode.
-- `models/`, `data/`, `logs/`: runtime files; don't commit credentials or model binaries.
-- `tests/`: synthetic tests isolated from real portfolios.
+## Historical stock prediction and backtesting
 
-Coding follows the agreed style: snake_case, descriptive names, type annotations, short comments above functions, single-line function calls and conditions, blank lines between logical sections, small functions, stateful broker class, no ORM.
+Select **Stock prediction**, then **Historical**. The six fixed XGBoost models generate direct cumulative adjusted-close return forecasts using the saved input windows and feature order. Historical origins must be trading sessions after the saved training cutoff (first eligible session: 2024-01-02). The latest mature origin is selected by default for the chosen horizon. The forecast history contains up to 12 recent origins ending at the selected date; the displayed MAE, RMSE and directional accuracy refer to those matured observations only.
 
-## 3. Connect Project A (required before forecasting)
+Switch between Line and Candlestick to display the same observed adjusted market data. The dashed segment connects the origin price to the implied target price; it is a visual guide, not a predicted daily trajectory. Actual prices beyond the origin are retrospective outcomes, not model inputs. A direct return below -100% is not a valid positive price, so no endpoint is drawn.
 
-The actual V9 source, 196 feature formulas, original NPZ structure, six model files, saved settings and frozen reference predictions were not supplied. Do not recreate these by guessing. Copy the original feature logic and write a small adapter in `services/stock/features/` exposing `build_panel(raw_path: Path, output_path: Path) -> None`, then set `STOCK_FEATURE_BUILDER` in `.env` (see `.env.example`). The raw CSV columns are `date,symbol,open,high,low,close,raw_close,volume`; open/high/low/close are adjusted. Original feature definitions, feature order, warm-up, precision and source data must be preserved. Use SPY as reference only.
+Select **Stock backtesting** and run the default 2024-01-02 to 2025-12-31 simulation. Initial capital is $10,000, forecast horizon 126 trading days, monthly rebalance, fee 0.10%. You can select the other model horizons and daily rebalancing. The simulation begins in cash, generates its first decision at the first selected session close, and executes at the next observed open. Subsequent decisions use month-end closes or daily closes. Long-only target weights sum to one, with a 20% cap and covariance estimated from the preceding 252 daily returns. A conservative fee reserve avoids borrowing. SPY buy-and-hold and equal weight start at the same first execution open; equal weight follows the selected rebalancing frequency. Costs are charged on opening and subsequent trades, with no forced liquidation at the end.
 
-The following **proposed integration format** is not a claim about the original NPZ format. Adapt the original data into these keys without changing values:
+Historical mode loads the frozen original model files directly; it does not require an active live release, network download, or new training. The export's file checksums and model dimensions are verified before prediction. Results use the currently stored adjusted historical snapshot and are calculated on demand (not point-in-time provider snapshots); they are not a guarantee of future returns. Historical backtests are deliberately not inserted into the current paper account or saved forecast ledger. The interface labels historical calculations separately from live paper records. No historical monthly model refit is performed in this version.
 
-| Key | Shape / type |
-|---|---|
-| dates | (T,), YYYY-MM-DD strings, complete ordered trading sessions |
-| tickers | (20,), exact `config.TICKERS` order |
-| feature_names | (196,), strings, unique |
-| features | (T,20,196), numeric array, causal features, early warm-up NaNs allowed |
-| adjusted_close | (T,20), finite positive prices |
+## Current paper trading
 
-Set `data/stock/processed/panel_features.npz` as output. The example matrix concatenates last, index `window//2`, first, mean, population standard deviation and 20 one-hot columns; exact midpoint/std/dtype must be checked against original `panel.xgb_matrix`. Do not enable forecasting until frozen sample parity is verified. The six input dimensions are 1000 (All196), 100 (MI16), 140 (MI24).
-
-Expected release directory `models/stock/releases/<release_id>/` contains `manifest.json` and `return_1d/`, `return_5d/`, `return_21d/`, `return_63d/`, `return_126d/`, `return_252d/` each containing `model.json` and `settings.json`. The proposed manifest contract is shown in `models/manifest.example.json`. For each model, include the actual relative paths and SHA256 hashes; settings require `window`, `refit_selected_features`, `selected_step`, and original `params`. The Project A export's real format may differ; map it explicitly, don't change original model bytes. Set `parity_verified` true only after reproducing saved predictions on a frozen sample, not just after inspecting dimensions. Release IDs must be unique and artifacts immutable.
+If the original model release is already active, leave it active. Check **Data & model status**. Otherwise, while the original historical CSV and NPZ snapshot are intact, run the previously supplied compatibility verification and import commands:
 
 ```powershell
-.\.venv\Scripts\python.exe -m scripts.import_models models/stock/releases/original
+python -m scripts.check_stock_integration
+python -m scripts.import_models models/stock/releases/original
 ```
 
-The loader verifies checksums, six horizons, feature counts and model dimensions; SQLite activation is atomic. Preserve previous release files. `parity_verified` is a manual attestation, not an automated parity comparison. Model import requires the source artifacts and an agreed parity tolerance.
+The optional verification script uses the existing `scripts/stock_reference.json` reference file. If you archived those files, restore them from your earlier source backup only if re-verification is needed. Keep `models/stock/releases/original/parity_check.json` after activation. If the original data has already been refreshed but the model was never activated, restore the frozen snapshot from backup before running verification and import; do not fabricate a marker.
 
-## 4. Workflows and scheduling
-
-After connecting the feature pipeline and verified model bundle:
+After activation:
 
 ```powershell
-.\.venv\Scripts\python.exe -m scripts.update_data
-.\.venv\Scripts\python.exe -m scripts.retrain_models
-.\.venv\Scripts\python.exe -m scripts.rebalance_portfolios
+python -m scripts.update_data
 ```
 
-`update_data`: download through latest completed NYSE session, regenerate panel, reject stale/incomplete panel, reconcile prior planned allocations at observed session open, record valuation, mature labels and generate 120 forecasts (20 x 6). Market opens are reconciled using completed daily bars, so this is delayed simulation, not an actual intraday fill. No retrospective fills when the original execution session was missed. Historical adjusted-price revisions after fills block refresh pending manual reconciliation. The full historical download and strict missing-session checks may require adjustment to match Project A's actual data coverage.
+The job retrieves completed NYSE sessions, rebuilds the original feature panel, updates portfolio valuation, matures saved forecasts and generates the latest 120 predictions. The NYSE calendar start-date correction is included. Select **Current paper trading** on the prediction page to view these forecasts.
 
-`retrain_models`: month-end only; fixed feature order, window, parameters and boosting rounds, expanding mature labels. Candidate holdout is a proposed 21 mature origins with purged overlap. Incumbent comparison refuses a holdout overlapping its training cutoff; this can prevent monthly retraining for long horizons. Decide an alternative independent validation baseline / acceptance criteria before unattended training. No automatic activation: candidate saved for review; previous release stays active. The candidate manifest remains unverified until reviewed and imported. No monthly Optuna or neural training.
+At the final completed stock session of the month, run:
 
-`rebalance_portfolios`: month-end only, uses current active 126-day predictions, 252 daily returns, covariance shrinkage, zero risk-free rate, long-only, 20% cap, weights sum to one. Persists a monthly target decision; the next completed session's observed open is used for simulated execution only if the decision preceded that open. Sell first, fee reserve, fractional units, confirmed fills are the source of holdings. The 0.10% fee is applied to each buy and sell. Reserve of 2x fee rate is a conservative implementation choice, leaving a small cash residual. Target weights are not executed weights. No payment or real broker.
+```powershell
+python -m scripts.rebalance_portfolios
+```
 
-**Scheduling is not installed.** Configure Windows Task Scheduler with `.venv\Scripts\python.exe` as the program, `-m scripts.update_data` as arguments, and project root as Start in. Schedule after the US market close, accounting for daylight saving and holidays; an hourly trigger around close is acceptable because successful session jobs are idempotent. Month-end training and rebalancing should run in sequence, not concurrently. Until candidate acceptance is agreed, use manual review/import before rebalancing; if review fails, explicitly decide whether to use the previous model or skip that month's rebalance. Do not enable autonomous execution before integration testing. The computer must be running. Jobs use a file lock, database period keys, and failure logs. Recovery of missing valuation days requires a deliberate backfill procedure; not implemented. Scheduled scripts do not run inside Flask.
+This schedules the next eligible open. A subsequent data refresh reconciles the simulated fill using the completed daily bar. A missed execution is skipped, not backdated. Daily valuations and realized returns accrue over time. If a provider revises historical adjusted prices after positions are held, the existing price-basis guard blocks the refresh rather than silently corrupting holdings.
 
-## 5. Crypto integration
+The existing monthly candidate training command is retained but automatic validation/activation has not been approved. Do not schedule it yet. Crypto integration remains disabled until the compatible forecasting models and allocation policy are supplied. The current source update is focused on the stock interface and historical simulation.
 
-Your teammate needs to provide supported symbols, trained model artifacts, preprocessing/scaler, horizon/unit, valuation calendar, RL policy, state/action mapping (weights or trade actions), supported order rules, fee assumptions and retraining cadence. `services/crypto/integration.py` defines a starting adapter contract. Crypto pages and separate paper account exist, but crypto prediction, RL execution, valuation and scheduling are intentionally disabled. No fabricated crypto data. Fee-free assumption is provisional and labelled.
+## Verification and limitations
 
-## 6. Validation status
-
-- Passed core tests using synthetic inputs: database/account isolation, fees/ledger/duplicate protection, optimizer constraints, matrix ordering and dimensions, atomic rebalance/valuation and rollback. See `tests/`.
-- Python compilation checked. No actual Project A artifact or frozen parity data was available.
-- Flask/yfinance are unavailable in the build environment, and network installation was unsuccessful. Browser routes, real downloads and full daily/monthly workflow are unverified. Install dependencies locally and run the app before proceeding.
-- Actual weight display, schedule recovery, pending-order detail, prediction-history visualization, corporate-action reconciliation and end-to-end acceptance tests need further verification/completion. Rebalance decisions are stored pending; individual order rows are created when simulated fills are confirmed, not separately queued in advance.
-- Real-money execution is deliberately out of scope. Do not present the simulation as a real-money brokerage platform or claim returns are guaranteed.
-
-## 7. Next required inputs
-
-1. Original Project A source ZIP (V9 / updated notebooks if relevant), six exported model/settings pairs, existing feature data and frozen sample predictions.
-2. Teammate crypto source and model/policy artifacts.
-3. Approved stock candidate validation rule, schedule and desired corporate-action treatment.
-
-Back up database and model files together; do not edit historical fills manually. This release is a foundation for satisfying the plan, not a claim that every planned requirement is already verified.
+The existing six core tests and added historical simulation tests are included. The historical model outputs and all six horizons were exercised with the supplied stored data for both daily and monthly rebalancing. No actual live market download was performed in the development environment. Flask was not available in that environment, so the running Flask server and its routes still require verification on the local machine. All seven page templates were rendered with representative data using Jinja, and the stock prediction, backtest and dashboard HTML were checked in Chromium with a locally supplied Plotly library. The line/candlestick and theme controls passed these browser checks. These checks are not a substitute for running the actual Flask server. The original trained model binaries and historical source files are not modified by this update.

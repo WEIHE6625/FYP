@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Stock backtesting | Investment Lab{% endblock %}
+{% block content %}
+<h1>Stock portfolio backtesting</h1>
+<p class="subtitle">Historical simulation · Maximum Sharpe · Fixed XGBoost release</p>
+<form class="filters panel" method="get" id="backtest-form">
+    <input type="hidden" name="run" value="1">
+    <label>Start date<input type="date" name="start" value="{{ settings.start }}" required></label>
+    <label>End date<input type="date" name="end" value="{{ settings.end }}" required></label>
+    <label>Initial capital (USD)<input type="number" name="capital" min="1" max="1000000000" step="0.01" value="{{ settings.capital }}" required></label>
+    <label>Forecast horizon<select name="horizon">{% for item in horizons %}<option value="{{ item }}" {{ 'selected' if item|string == settings.horizon }}>{{ item }} trading days</option>{% endfor %}</select></label>
+    <label>Rebalancing<select name="frequency"><option value="monthly" {{ 'selected' if settings.frequency == 'monthly' }}>Monthly</option><option value="daily" {{ 'selected' if settings.frequency == 'daily' }}>Daily</option></select></label>
+    <label>Fee (%)<input type="number" name="fee" min="0" max="2" step="0.01" value="{{ settings.fee }}" required></label>
+    <button type="submit">Run backtest</button>
+</form>
+<p class="small muted">Out-of-sample dates only. First signal at the selected session close; trades use the next open. Long only, 20% target weight cap, 252-session covariance, zero risk-free rate. Backtests never change your paper account.</p>
+{% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+{% if result %}
+<section class="panel">
+    <div class="section-heading"><h2>Backtest results</h2><span class="small muted">{{ result.start }} → {{ result.end }}</span></div>
+    <div class="stat-grid four">
+        <div><span>Final portfolio value</span><strong>${{ '{:,.2f}'.format(result.summary.final_value) }}</strong></div>
+        <div><span>Cumulative return</span><strong class="{{ 'positive' if result.summary.return_pct >= 0 else 'negative' }}">{{ '%+.2f%%'|format(result.summary.return_pct) }}</strong></div>
+        <div><span>Sharpe ratio</span><strong>{{ '%.2f'|format(result.summary.sharpe) if result.summary.sharpe is not none else '—' }}</strong></div>
+        <div><span>Maximum drawdown</span><strong class="negative">{{ '%.2f%%'|format(result.summary.drawdown_pct) }}</strong></div>
+    </div>
+    <p class="small muted">Model cutoff: {{ result.cutoff }} · Fixed model; no retrospective retraining</p>
+</section>
+<section class="panel"><h2>Portfolio performance</h2><div id="backtest-chart" class="chart"></div><div id="backtest-drawdown" class="small-chart"></div><script type="application/json" id="backtest-data">{{ result.chart|tojson }}</script></section>
+<section class="panel">
+    <h2>Benchmark comparison</h2>
+    <div class="table-responsive"><table><thead><tr><th>Strategy</th><th class="number">Final value</th><th class="number">Return</th><th class="number">Annualized return</th><th class="number">Volatility</th><th class="number">Sharpe</th><th class="number">Drawdown</th><th class="number">Fees</th></tr></thead><tbody>{% for name, row in [('Maximum Sharpe',result.summary),('SPY buy and hold',result.spy),('Equal weight',result.equal)] %}<tr><td>{{ name }}</td><td class="number">${{ '{:,.2f}'.format(row.final_value) }}</td><td class="number">{{ '%+.2f%%'|format(row.return_pct) }}</td><td class="number">{{ '%.2f%%'|format(row.annualized_pct) }}</td><td class="number">{{ '%.2f%%'|format(row.volatility_pct) }}</td><td class="number">{{ '%.2f'|format(row.sharpe) if row.sharpe is not none else '—' }}</td><td class="number">{{ '%.2f%%'|format(row.drawdown_pct) }}</td><td class="number">${{ '{:,.2f}'.format(row.fees) }}</td></tr>{% endfor %}</tbody></table></div>
+    <p class="small muted">{{ result.trades|length }} simulated trades · Total two-way turnover {{ '%.2f%%'|format(result.summary.turnover_pct) }} · Fees charged on opening trades as well as rebalances</p>
+</section>
+<section class="panel"><h2>Historical allocations</h2><div class="table-responsive"><table><thead><tr><th>Signal date</th><th>Execution date</th><th>Target weights</th><th class="number">Turnover</th><th class="number">Fee</th></tr></thead><tbody>{% for allocation in result.allocations %}<tr><td>{{ allocation.signal }}</td><td>{{ allocation.date }}</td><td class="allocation-list">{% for weight in allocation.weights|sort(attribute='weight',reverse=true) %}<span>{{ weight.symbol }} {{ '%.1f%%'|format(weight.weight*100) }}</span>{% endfor %}</td><td class="number">{{ '%.2f%%'|format(allocation.turnover_pct) }}</td><td class="number">${{ '%.2f'|format(allocation.fee) }}</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="panel"><h2>Simulated trades</h2><p class="small muted">Latest 100 fills shown; all fills are included in performance calculations</p><div class="table-responsive"><table><thead><tr><th>Date</th><th>Stock</th><th>Side</th><th class="number">Virtual units</th><th class="number">Adjusted open</th><th class="number">Fee</th></tr></thead><tbody>{% for row in result.trades[:100] %}<tr><td>{{ row.date }}</td><td>{{ row.symbol }}</td><td>{{ row.side }}</td><td class="number">{{ '%.6f'|format(row.quantity) }}</td><td class="number">${{ '%.2f'|format(row.price) }}</td><td class="number">${{ '%.2f'|format(row.fee) }}</td></tr>{% endfor %}</tbody></table></div></section>
+{% elif not error %}<section class="panel"><h2>Historical simulation</h2><p class="empty">Select a date range and run the backtest to view performance, allocations and trades.</p></section>{% endif %}
+{% endblock %}

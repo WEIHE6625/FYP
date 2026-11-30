@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Data &amp; model status | Investment Lab{% endblock %}
+{% block content %}
+<h1>Data &amp; model status</h1>
+<p class="subtitle">Local market data, registered models and scheduled job history</p>
+<section class="panel"><h2>Stock market data</h2>{% if coverage %}<div class="stat-grid four"><div><span>First session</span><strong class="small-value">{{ coverage.start }}</strong></div><div><span>Latest stored session</span><strong class="small-value">{{ coverage.end }}</strong></div><div><span>Symbols including SPY</span><strong>{{ coverage.symbols }}</strong></div><div><span>Daily bars</span><strong>{{ '{:,}'.format(coverage.rows) }}</strong></div></div>{% else %}<p class="empty">No stored market data</p>{% endif %}<p class="small muted">Update from the terminal with <code>python -m scripts.update_data</code></p></section>
+<section class="panel"><h2>Registered stock models</h2>{% if models %}<div class="table-responsive"><table><thead><tr><th>Horizon (sessions)</th><th>Release</th><th>Training cutoff</th><th>Status</th></tr></thead><tbody>{% for model in models %}<tr><td>{{ model.horizon }}</td><td>{{ model.release_id }}</td><td>{{ model.training_cutoff }}</td><td>{{ model.status|capitalize }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty">No stock release registered. Historical research can use the original verified model files without activating a live release.</p>{% endif %}</section>
+<section class="panel"><h2>Automation history</h2>{% include 'job_table.html' %}</section>
+{% endblock %}

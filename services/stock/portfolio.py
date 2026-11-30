@@ -5,7 +5,10 @@ import config
 
 
 # Optimize long-only maximum Sharpe weights using the 126-day signal.
-def optimize_weights(predicted_returns_pct: np.ndarray, daily_returns: np.ndarray) -> np.ndarray:
+def optimize_weights(predicted_returns_pct: np.ndarray, daily_returns: np.ndarray, horizon: int = config.PORTFOLIO_HORIZON) -> np.ndarray:
+
+    if horizon not in config.HORIZONS:
+        raise ValueError("Unsupported portfolio horizon.")
 
     stock_count = len(config.TICKERS)
 
@@ -16,7 +19,7 @@ def optimize_weights(predicted_returns_pct: np.ndarray, daily_returns: np.ndarra
 
     expected_returns = predicted_returns_pct / 100.0
     sample_covariance = np.cov(daily_returns[-config.RISK_LOOKBACK:], rowvar=False, ddof=1)
-    covariance = (0.9 * sample_covariance + 0.1 * np.diag(np.diag(sample_covariance)) + 1e-7 * np.eye(stock_count)) * config.PORTFOLIO_HORIZON
+    covariance = (0.9 * sample_covariance + 0.1 * np.diag(np.diag(sample_covariance)) + 1e-7 * np.eye(stock_count)) * horizon
 
     # Minimize negative Sharpe at a zero risk-free rate.
     def objective(weights: np.ndarray) -> float:

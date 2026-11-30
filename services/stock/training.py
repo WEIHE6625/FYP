@@ -9,31 +9,26 @@ import xgboost as xgb
 
 import config
 from database.connection import utc_now
-from services.stock.panel import build_matrix
-from services.stock.prediction import inspect_release
+from services.stock.panel import build_rows
+from services.stock.prediction import inspect_release, load_settings
 
 
 # Construct supervised samples only when the target is already observed.
 def training_samples(panel: dict, window: int, horizon: int, selected_features: list[str], cutoff_index: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
-    matrices, targets, origins = [], [], []
+    first_origin = max(int(panel["min_origin_idx"]), window - 1)
+    date_indices = np.arange(first_origin, cutoff_index - horizon + 1)
 
-    for origin_index in range(window - 1, cutoff_index - horizon + 1):
-        try:
-            matrix = build_matrix(panel, origin_index, window, selected_features)
-        except ValueError:
-            # Early warm-up rows may be unavailable; never impute future values.
-            continue
-        origin = panel["adjusted_close"][origin_index]
-        target = panel["adjusted_close"][origin_index + horizon]
-        matrices.append(matrix)
-        targets.append((target / origin - 1) * 100)
-        origins.extend([origin_index] * len(config.TICKERS))
-
-    if not matrices:
+    if not len(date_indices):
         raise ValueError("No mature training samples available.")
 
-    return np.concatenate(matrices), np.concatenate(targets), np.asarray(origins)
+    stock_count = len(config.TICKERS)
+    rows = (date_indices[:, None] * stock_count + np.arange(stock_count)[None, :]).reshape(-1)
+    matrices = build_rows(panel, rows, window, selected_features)
+    prices = panel["adjusted_close"]
+    targets = (100.0 * (prices[date_indices + horizon] / prices[date_indices] - 1.0)).astype(np.float32).reshape(-1)
+
+    return matrices, targets, np.repeat(date_indices, stock_count)
 
 
 # Fit six candidates and compare with the incumbent on a chronological holdout.
@@ -58,7 +53,7 @@ def train_candidate(connection: sqlite3.Connection, panel: dict) -> Path:
 
     for row in active:
         horizon = row["horizon"]
-        settings = json.loads(Path(row["settings_path"]).read_text())
+        settings = load_settings(Path(row["settings_path"]))
         window, _, rounds = config.MODEL_CONFIGS[horizon]
         matrices, targets, origins = training_samples(panel, window, horizon, settings["refit_selected_features"], cutoff_index)
 
@@ -71,8 +66,8 @@ def train_candidate(connection: sqlite3.Connection, panel: dict) -> Path:
         if row["training_cutoff"][:10] >= str(panel["dates"][holdout_start])[:10]:
             raise RuntimeError(f"Incumbent {horizon}d model overlaps holdout; independent candidate validation is unavailable.")
 
-        parameters = dict(settings["params"])
-        parameters.update({"device": "cpu", "tree_method": "hist"})
+        parameters = {key: settings["params"][key] for key in ("max_depth", "learning_rate", "min_child_weight", "subsample", "colsample_bytree", "reg_lambda", "reg_alpha", "gamma")}
+        parameters.update({"device": "cpu", "tree_method": "hist", "objective": "reg:squarederror", "seed": config.SEED, "nthread": config.N_JOBS, "eval_metric": "rmse"})
         candidate = xgb.train(parameters, xgb.DMatrix(matrices[fit_mask], label=targets[fit_mask]), num_boost_round=rounds)
         incumbent = xgb.Booster()
         incumbent.load_model(row["artifact_path"])

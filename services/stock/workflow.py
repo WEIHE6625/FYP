@@ -75,7 +75,7 @@ def plan_rebalance(connection: sqlite3.Connection, panel: dict, account_id: int)
 def reconcile_and_value(connection: sqlite3.Connection, bars: pd.DataFrame, account_id: int, cutoff: str) -> None:
 
     calendar = xcals.get_calendar("XNYS")
-    current_bars = bars[bars["date"] == cutoff].set_index("symbol")
+    current_bars = bars[bars["date"] == cutoff].set_index("ticker")
     rebalances = connection.execute("SELECT * FROM rebalances WHERE account_id=? AND status='pending' ORDER BY planned_execution_at", (account_id,)).fetchall()
     for rebalance in rebalances:
         planned = rebalance["planned_execution_at"]

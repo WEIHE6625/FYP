@@ -1,11 +1,44 @@
 {% extends "base.html" %}
-{% block title %}Stock predictions | Investment Lab{% endblock %}
+{% block title %}Stock prediction | Investment Lab{% endblock %}
 {% block content %}
-<h1>Stock predictions</h1><p class="text-secondary">XGBoost · Direct adjusted-close return forecasts</p>
-<form class="filters panel" method="get"><label>Stock<select class="form-select" name="symbol">{% for ticker in tickers %}<option {{ 'selected' if ticker == symbol }}>{{ ticker }}</option>{% endfor %}</select></label><label>Forecast horizon<select class="form-select" name="horizon">{% for item in horizons %}<option value="{{ item }}" {{ 'selected' if item == horizon }}>{{ item }} trading days</option>{% endfor %}</select></label><button class="btn btn-primary" type="submit">View forecast</button></form>
-<section class="panel mt-3"><div class="eyebrow">LATEST ACTIVE MODEL FORECAST</div><h2>{{ symbol }} · {{ horizon }} trading days</h2>
-{% if latest %}<div class="metric">{{ '%+.3f%%' | format(latest.predicted_return_pct) }}</div><p>{{ 'Up' if latest.predicted_return_pct > 0 else 'Down' if latest.predicted_return_pct < 0 else 'Neutral' }}</p><dl class="details"><dt>Origin</dt><dd>{{ latest.origin_at }}</dd><dt>Target session</dt><dd>{{ latest.target_at }}</dd><dt>Model release</dt><dd>{{ latest.release_id }}</dd></dl>{% else %}<p class="empty">No active forecast. Connect Project A's verified model bundle and feature pipeline.</p>{% endif %}
+<h1>Stock prediction</h1>
+<p class="subtitle">XGBoost · Direct adjusted-close return forecasts</p>
+<form class="filters panel" method="get">
+    <label>Stock<select name="symbol">{% for item in tickers %}<option value="{{ item }}" {{ 'selected' if item == symbol }}>{{ item }}</option>{% endfor %}</select></label>
+    <label>Forecast horizon<select name="horizon">{% for item in horizons %}<option value="{{ item }}" {{ 'selected' if item == horizon }}>{{ item }} trading days</option>{% endfor %}</select></label>
+    <label>Forecast origin<input name="origin" type="date" value="{{ origin or '' }}" {% if minimum_date %}min="{{ minimum_date }}"{% endif %} {% if maximum_date %}max="{{ maximum_date }}"{% endif %}></label>
+    <label>Prediction mode<select name="mode" id="prediction-mode"><option value="historical" {{ 'selected' if mode == 'historical' }}>Historical</option><option value="current" {{ 'selected' if mode == 'current' }}>Current paper trading</option></select></label>
+    <button type="submit">View forecast</button>
+</form>
+<p class="small muted">Historical mode uses the fixed original release after its training cutoff. Current mode displays the latest saved active forecast.</p>
+{% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+{% if latest %}
+<section class="panel">
+    <div class="section-heading"><h2>{{ symbol }} · {{ horizon }} trading days</h2><span class="small muted">{{ latest.origin_at }} → {{ latest.target_at }}</span></div>
+    <div class="stat-grid four">
+        <div><span>Predicted return</span><strong class="{{ 'positive' if latest.predicted_return_pct > 0 else 'negative' if latest.predicted_return_pct < 0 }}">{{ '%+.2f%%'|format(latest.predicted_return_pct) }}</strong></div>
+        <div><span>Actual return</span><strong class="{{ 'positive' if latest.actual_return_pct is not none and latest.actual_return_pct > 0 else 'negative' if latest.actual_return_pct is not none and latest.actual_return_pct < 0 }}">{{ '%+.2f%%'|format(latest.actual_return_pct) if latest.actual_return_pct is not none else 'Pending' }}</strong></div>
+        <div><span>Absolute error</span><strong>{{ '%.2f pp'|format((latest.predicted_return_pct-latest.actual_return_pct)|abs) if latest.actual_return_pct is not none else '—' }}</strong></div>
+        <div><span>Direction</span><strong>{% if latest.actual_return_pct is not none %}{% set correct = (latest.predicted_return_pct > 0 and latest.actual_return_pct > 0) or (latest.predicted_return_pct < 0 and latest.actual_return_pct < 0) or (latest.predicted_return_pct == 0 and latest.actual_return_pct == 0) %}<span class="{{ 'positive' if correct else 'negative' }}">{{ 'Correct' if correct else 'Incorrect' }}</span>{% else %}{{ 'Up' if latest.predicted_return_pct > 0 else 'Down' if latest.predicted_return_pct < 0 else 'Neutral' }}{% endif %}</strong></div>
+    </div>
+    <p class="small muted">Model release: {{ latest.release_id }} · Training cutoff: {{ latest.training_cutoff }}</p>
 </section>
-<section class="panel mt-3"><h2>Matured forecast metrics</h2>{% if metrics %}<p>Observations: {{ metrics.count }} · MAE: {{ '%.3f' | format(metrics.mae) }} pp · RMSE: {{ '%.3f' | format(metrics.rmse) }} pp · DA: {{ '%.2f' | format(metrics.da) }}% · Balanced DA: {{ '%.2f%%' | format(metrics.balanced) if metrics.balanced is not none else '—' }}</p><small>Overlapping horizons and small samples limit interpretation.</small>{% else %}<p class="empty">No matured forecasts to evaluate.</p>{% endif %}</section>
-<section class="panel mt-3"><h2>Forecast history</h2>{% if history %}<div class="table-responsive"><table class="table"><thead><tr><th>Origin</th><th>Target</th><th>Predicted</th><th>Actual</th><th>Release</th></tr></thead><tbody>{% for row in history %}<tr><td>{{ row.origin_at }}</td><td>{{ row.target_at }}</td><td>{{ '%+.3f%%' | format(row.predicted_return_pct) }}</td><td>{{ '%+.3f%%' | format(row.actual_return_pct) if row.actual_return_pct is not none else 'Pending' }}</td><td>{{ row.release_id }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty">No saved forecasts.</p>{% endif %}</section>
+<section class="panel">
+    <div class="section-heading"><h2>Price and forecast comparison</h2><div class="chart-switch" aria-label="Chart type"><button class="secondary active" type="button" id="line-chart-button" aria-pressed="true">Line</button><button class="secondary" type="button" id="candle-chart-button" aria-pressed="false">Candlestick</button></div></div>
+    {% if chart %}
+    <div id="price-chart" class="chart" aria-label="Observed stock price and predicted target"></div>
+    <script type="application/json" id="price-data">{{ chart|tojson }}</script>
+    <p class="small muted">Adjusted prices in USD. Dashed connector is an endpoint guide only, not a predicted daily price path. Shaded area marks the forecast window. Future actual prices appear only after they are observed.</p>
+    {% if chart.predicted_price is none %}<p class="notice error">Predicted return implies a nonpositive price; only the return forecast is reported.</p>{% endif %}
+    {% else %}<p class="empty">{{ chart_error or 'Price chart unavailable' }}</p>{% endif %}
+</section>
+{% elif not error %}<section class="panel"><h2>No current forecast</h2><p class="empty">Activate the verified models and run the market data update, or select historical mode.</p></section>{% endif %}
+<section class="panel">
+    <h2>Matured forecast metrics</h2>
+    {% if metrics %}<div class="stat-grid four"><div><span>MAE</span><strong>{{ '%.2f pp'|format(metrics.mae) }}</strong></div><div><span>RMSE</span><strong>{{ '%.2f pp'|format(metrics.rmse) }}</strong></div><div><span>Directional accuracy</span><strong>{{ '%.1f%%'|format(metrics.da) }}</strong></div><div><span>Matured observations</span><strong>{{ metrics.count }}</strong></div></div>{% else %}<p class="empty">No matured forecasts in the displayed history</p>{% endif %}
+</section>
+<section class="panel">
+    <div class="section-heading"><h2>Forecast history</h2><span class="small muted">{{ 'Recent historical origins' if mode == 'historical' else 'Saved forecasts' }}</span></div>
+    {% if history %}<div class="table-responsive"><table><thead><tr><th>Origin date</th><th>Target date</th><th class="number">Predicted return</th><th class="number">Actual return</th><th class="number">Absolute error</th></tr></thead><tbody>{% for row in history %}<tr><td>{{ row.origin_at }}</td><td>{{ row.target_at }}</td><td class="number">{{ '%+.2f%%'|format(row.predicted_return_pct) }}</td><td class="number">{{ '%+.2f%%'|format(row.actual_return_pct) if row.actual_return_pct is not none else 'Pending' }}</td><td class="number">{{ '%.2f pp'|format((row.predicted_return_pct-row.actual_return_pct)|abs) if row.actual_return_pct is not none else '—' }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty">No forecasts to display</p>{% endif %}
+</section>
 {% endblock %}
