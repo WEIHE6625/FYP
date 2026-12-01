@@ -22,6 +22,7 @@
             <div class="nav-label">Crypto</div>
             <a class="{{ 'selected' if request.endpoint == 'crypto.prediction' }}" href="{{ url_for('crypto.prediction') }}">Crypto prediction</a>
             <a class="{{ 'selected' if request.endpoint == 'crypto.portfolio' }}" href="{{ url_for('crypto.portfolio') }}">Crypto portfolio</a>
+            <a class="{{ 'selected' if request.endpoint == 'crypto.backtesting' }}" href="{{ url_for('crypto.backtesting') }}">Crypto backtesting</a>
             <div class="nav-label">System</div>
             <a class="{{ 'selected' if request.endpoint == 'dashboard.status' }}" href="{{ url_for('dashboard.status') }}">Data &amp; model status</a>
         </nav>

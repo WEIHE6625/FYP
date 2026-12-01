@@ -82,6 +82,43 @@ function drawCharts() {
     }
 }
 
+// Crypto backtest, policy detail and forecast charts. Colors are fixed per strategy so pages read consistently.
+const STRATEGY_COLORS = {B1: "#84919b", B2: "#a8a6a0", M1: "#245b78", M2: "#34845e", M4: "#b7853a", M5: "#8a5a9e"};
+const COIN_COLORS = {cash: "#c9ced3", BTC: "#d08b2c", ETH: "#5a6fb0", ADA: "#3a8f8a"};
+
+function drawCryptoCharts() {
+    const backtest = readData("crypto-backtest-data");
+    if (backtest) {
+        const x = backtest.times;
+        renderChart("crypto-equity-chart", backtest.series.map(s => ({x, y: s.equity, type: "scatter", mode: "lines", name: `${s.strategy} ${s.label}`, line: {color: STRATEGY_COLORS[s.strategy], width: s.strategy === "B1" ? 2.5 : 1.8, dash: s.strategy === "B1" ? "dash" : "solid"}})), chartLayout(380, "Mean equity (USDT)"));
+        renderChart("crypto-drawdown-chart", backtest.series.map(s => ({x, y: s.drawdown, type: "scatter", mode: "lines", name: s.strategy, showlegend: false, line: {color: STRATEGY_COLORS[s.strategy], width: 1.2}})), chartLayout(200, "Drawdown (%)"));
+        renderChart("crypto-price-chart", Object.entries(backtest.prices).map(([coin, y]) => ({x, y, type: "scatter", mode: "lines", name: coin, line: {color: COIN_COLORS[coin], width: 1.5}})), chartLayout(200, "Price index (start = 100)"));
+    }
+
+    const detail = readData("crypto-detail-data");
+    if (detail) {
+        const x = detail.times;
+        renderChart("crypto-detail-equity", [
+            {x, y: detail.net, type: "scatter", mode: "lines", name: "Net of costs", line: {color: "#245b78", width: 2}},
+            {x, y: detail.gross, type: "scatter", mode: "lines", name: "Same actions, no costs", line: {color: "#84919b", width: 1.5, dash: "dot"}}
+        ], chartLayout(220, "Equity (USDT)"));
+        const layout = chartLayout(300, "Share of equity (%)");
+        layout.yaxis.range = [0, 100];
+        renderChart("crypto-detail-weights", Object.entries(detail.weights).map(([name, y]) => ({x, y, type: "scatter", mode: "lines", stackgroup: "weights", name: name === "cash" ? "Cash" : name, line: {width: 0.5, color: COIN_COLORS[name]}})), layout);
+    }
+
+    const forecast = readData("crypto-forecast-data");
+    if (forecast) {
+        renderChart("crypto-forecast-price", [{x: forecast.price.times, y: forecast.price.close, type: "scatter", mode: "lines", name: "Close", line: {color: root.dataset.bsTheme === "dark" ? "#d5dbe0" : "#353e48", width: 1.5}}], chartLayout(200, "Price (USDT)"));
+        const x = forecast.chart.times;
+        const traces = forecast.regression
+            ? [{x, y: forecast.chart.actual, type: "scatter", mode: "lines", name: "Actual (matured)", line: {color: "#84919b", width: 1.2}},
+               {x, y: forecast.chart.predicted, type: "scatter", mode: "lines", name: "Predicted", line: {color: "#245b78", width: 1.8}}]
+            : Object.entries(forecast.chart.classes).map(([name, y], i) => ({x, y, type: "scatter", mode: "lines", stackgroup: "p", name, line: {width: 0.5, color: ["#34845e", "#a8a6a0", "#b54e4e"][i % 3]}}));
+        renderChart("crypto-forecast-chart", traces, chartLayout(320, forecast.regression ? `Value (${forecast.unit})` : "Probability"));
+    }
+}
+
 // Keep the theme toggle and chart controls accessible.
 function updateThemeLabel() {
     if (themeToggle) themeToggle.textContent = root.dataset.bsTheme === "dark" ? "Light mode" : "Dark mode";
@@ -92,6 +129,7 @@ if (themeToggle) themeToggle.addEventListener("click", () => {
     try { localStorage.setItem("investment-theme", root.dataset.bsTheme); } catch (error) {}
     updateThemeLabel();
     drawCharts();
+    drawCryptoCharts();
 });
 
 const lineButton = document.getElementById("line-chart-button");
@@ -118,3 +156,4 @@ if (predictionMode) {
 }
 updateThemeLabel();
 drawCharts();
+drawCryptoCharts();

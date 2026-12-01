@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Crypto backtesting | Investment Lab{% endblock %}
+{% macro pct(value, sign=true) %}{% if value is none %}—{% elif sign %}{{ '%+.2f%%'|format(value) }}{% else %}{{ '%.2f%%'|format(value) }}{% endif %}{% endmacro %}
+{% macro num(value, fmt='%.2f') %}{% if value is none %}—{% else %}{{ fmt|format(value) }}{% endif %}{% endmacro %}
+{% block content %}
+<h1>Crypto portfolio backtesting</h1>
+<p class="subtitle">Historical replay · Hourly BTC, ETH and ADA · Frozen PPO policies{% if release %} · Release {{ release.release_id }}{% endif %}</p>
+{% if release %}
+<form class="filters panel" method="get">
+    <input type="hidden" name="run" value="1">
+    <label>Start date (UTC)<input type="date" name="start" value="{{ settings.start }}" required></label>
+    <label>End date (UTC)<input type="date" name="end" value="{{ settings.end }}" required></label>
+    <label>Initial capital (USDT)<input type="number" name="capital" min="100" max="1000000000" step="0.01" value="{{ settings.capital }}" required></label>
+    <input type="hidden" name="strategy" value="{{ view_strategy }}">
+    <button type="submit">Run backtest</button>
+</form>
+<p class="small muted">
+    Policies were trained on {{ release.train_start[:10] }} → {{ release.train_end[:10] }} and are replayed on unseen hours from {{ release.period.start[:10] }}. Each hour the policy observes a completed candle, trades at the next open and is marked at the next close.
+    Costs: {{ '%.2f'|format(release.trading.fee_rate * 100) }}% fee + {{ '%.2f'|format((release.trading.half_spread_rate + release.trading.slippage_rate) * 100) }}% spread and slippage.
+    Rules: coin cap {{ '%.0f'|format(release.trading.get('max_coin_weight', 1) * 100) }}%{% if release.trading.get('stop_loss') %}, stop-loss −{{ '%.0f'|format(release.trading.stop_loss * 100) }}%{% endif %}{% if release.trading.get('take_profit') %}, take-profit +{{ '%.0f'|format(release.trading.take_profit * 100) }}% (sell {{ '%.0f'|format(release.trading.take_profit_fraction * 100) }}%){% endif %}.
+    Buy and hold (B1) has no rules. Backtests never change the paper account.
+</p>
+{% endif %}
+{% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+{% if result %}
+{% set b1 = result.summary|selectattr('strategy', 'equalto', 'B1')|first %}
+{% set ppo = result.summary|rejectattr('strategy', 'equalto', 'B1')|list %}
+{% set best = ppo|sort(attribute='net_return_pct_mean', reverse=true)|first %}
+<section class="panel">
+    <div class="section-heading"><h2>Backtest results</h2><span class="small muted">{{ result.start.strftime('%Y-%m-%d') }} → {{ result.end.strftime('%Y-%m-%d') }} · {{ result.hours }} hourly decisions · {{ release.seeds|length }} seeds per strategy</span></div>
+    <div class="stat-grid four">
+        <div><span>Buy and hold return</span><strong class="{{ 'positive' if b1.net_return_pct_mean >= 0 else 'negative' }}">{{ pct(b1.net_return_pct_mean) }}</strong></div>
+        <div><span>Best PPO strategy (mean)</span><strong class="small-value">{{ best.label }}</strong></div>
+        <div><span>Its mean return</span><strong class="{{ 'positive' if best.net_return_pct_mean >= 0 else 'negative' }}">{{ pct(best.net_return_pct_mean) }}</strong></div>
+        <div><span>Its mean max drawdown</span><strong class="negative">{{ pct(best.max_drawdown_pct_mean, false) }}</strong></div>
+    </div>
+    {% if result.reference %}<p class="small muted">Replay check: {{ result.reference.compared }} runs match notebook 02 within {{ '%.4f'|format(result.reference.max_difference_usdt) }} USDT.</p>{% endif %}
+</section>
+<section class="panel">
+    <h2>Mean equity by strategy</h2>
+    <div id="crypto-equity-chart" class="chart"></div>
+    <div id="crypto-drawdown-chart" class="small-chart"></div>
+    <div id="crypto-price-chart" class="small-chart"></div>
+    <script type="application/json" id="crypto-backtest-data">{{ result.chart|tojson }}</script>
+    <p class="small muted">Lines average the seeds of each strategy. Drawdown is calculated per seed, then averaged. Coin prices are indexed to 100 at the start.</p>
+</section>
+<section class="panel">
+    <h2>Strategy comparison</h2>
+    <div class="table-responsive"><table>
+        <thead><tr><th>Strategy</th><th class="number">Net return</th><th class="number">± seeds</th><th class="number">Before costs</th><th class="number">Max drawdown</th><th class="number">Sharpe</th><th class="number">Invested</th><th class="number">Fills</th><th class="number">Fees (USDT)</th><th class="number">Stop / TP / cap</th><th class="number">vs buy and hold</th></tr></thead>
+        <tbody>{% for row in result.summary %}<tr>
+            <td>{{ row.strategy }} · {{ row.label }}</td>
+            <td class="number {{ 'positive' if row.net_return_pct_mean >= 0 else 'negative' }}">{{ pct(row.net_return_pct_mean) }}</td>
+            <td class="number">{{ num(row.net_return_pct_std) }}</td>
+            <td class="number">{{ pct(row.gross_return_pct_mean) }}</td>
+            <td class="number">{{ pct(row.max_drawdown_pct_mean, false) }}</td>
+            <td class="number">{{ num(row.sharpe_mean) }}</td>
+            <td class="number">{{ pct(row.mean_invested_pct_mean, false) }}</td>
+            <td class="number">{{ num(row.fills_mean, '%.0f') }}</td>
+            <td class="number">{{ num(row.fees_usdt_mean) }}</td>
+            <td class="number">{{ num(row.stop_losses_mean, '%.1f') }} / {{ num(row.take_profits_mean, '%.1f') }} / {{ num(row.cap_trims_mean, '%.1f') }}</td>
+            <td class="number">{{ pct(row.excess_b1_pp_mean) }}</td>
+        </tr>{% endfor %}</tbody>
+    </table></div>
+    <p class="small muted">Means across seeds; "± seeds" is the standard deviation of net return. "vs buy and hold" is the percentage-point difference. Daily Sharpe, 365-day year, zero risk-free rate.</p>
+</section>
+<section class="panel">
+    <h2>Each policy</h2>
+    <div class="table-responsive"><table>
+        <thead><tr><th>Strategy (select to inspect)</th><th class="number">Seed</th><th class="number">Final value (USDT)</th><th class="number">Net return</th><th class="number">Max drawdown</th><th class="number">Fills</th><th class="number">Fees</th><th class="number">vs same-seed B2</th></tr></thead>
+        <tbody>{% for row in result.by_seed %}<tr>
+            <td><a href="?run=1&start={{ settings.start }}&end={{ settings.end }}&capital={{ settings.capital }}&strategy={{ row.strategy }}&seed={{ row.seed }}#detail">{{ row.strategy }} · {{ row.label }}</a></td><td class="number">{{ '—' if row.seed < 0 else row.seed }}</td>
+            <td class="number">{{ '{:,.2f}'.format(row.final_usdt) }}</td>
+            <td class="number {{ 'positive' if row.net_return_pct >= 0 else 'negative' }}">{{ pct(row.net_return_pct) }}</td>
+            <td class="number">{{ pct(row.max_drawdown_pct, false) }}</td>
+            <td class="number">{{ row.fills }}</td><td class="number">{{ num(row.fees_usdt) }}</td>
+            <td class="number">{{ pct(row.excess_b2_pp) if row.strategy != 'B1' else '—' }}</td>
+        </tr>{% endfor %}</tbody>
+    </table></div>
+</section>
+{% if detail %}
+<section class="panel" id="detail">
+    <div class="section-heading"><h2>{{ detail.strategy }} · {{ detail.label }}{% if detail.seed >= 0 %} · seed {{ detail.seed }}{% endif %}</h2><span class="small muted">{{ detail.trade_count }} fills{% for reason, count in detail.reasons.items() %} · {{ reason|replace('_', ' ') }} {{ count }}{% endfor %}</span></div>
+    <div id="crypto-detail-equity" class="small-chart"></div>
+    <div id="crypto-detail-weights" class="chart"></div>
+    <script type="application/json" id="crypto-detail-data">{{ detail.chart|tojson }}</script>
+    <p class="small muted">Net equity includes fees, spread and slippage; the cost-free line replays the same actions without them. Weights are the share of equity in cash and each coin at each hourly close.</p>
+    <h2>Latest trades</h2>
+    <div class="table-responsive"><table>
+        <thead><tr><th>Time (UTC)</th><th>Coin</th><th>Side</th><th>Triggered by</th><th class="number">Quantity</th><th class="number">Fill price</th><th class="number">Value (USDT)</th><th class="number">Fee</th></tr></thead>
+        <tbody>{% for row in detail.trades %}<tr><td>{{ row.timestamp }}</td><td>{{ row.coin }}</td><td>{{ row.side }}</td><td>{{ row.reason|replace('_', ' ') }}</td><td class="number">{{ '%.6f'|format(row.quantity) }}</td><td class="number">{{ '{:,.4f}'.format(row.price) }}</td><td class="number">{{ '{:,.2f}'.format(row.reference_notional) }}</td><td class="number">{{ '%.4f'|format(row.fee) }}</td></tr>{% else %}<tr><td colspan="8" class="empty">No trades.</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <p class="small muted">Latest 100 fills shown; all fills are included in the results.</p>
+</section>
+{% endif %}
+{% elif release and not error %}
+<section class="panel"><h2>Historical replay</h2><p class="empty">Choose a date range inside the holdout and run the backtest to compare all PPO strategies with buy and hold.</p></section>
+{% endif %}
+{% endblock %}

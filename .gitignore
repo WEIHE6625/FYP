@@ -1,12 +1,29 @@
+# Python environments and caches
 .venv/
+.venv-*/
+venv/
 __pycache__/
+*.py[cod]
 .pytest_cache/
+.ipynb_checkpoints/
+.cache/
+
+# Local settings and runtime state
 .env
 *.db*
 logs/*
-data/stock/raw/*
-data/stock/processed/*
-data/crypto/raw/*
-data/crypto/processed/*
-models/stock/*
-models/crypto/*
+.claude/
+
+# Market data and trained models
+data/
+models/*
+!models/manifest.example.json
+
+# Research workspace
+rf-learning/
+/BTCUSDT/
+/ETHUSDT/
+/ADAUSDT/
+/results/
+/feature_selection/
+lightning_logs/

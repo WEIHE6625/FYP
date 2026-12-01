@@ -4,6 +4,44 @@ A standalone Flask application for stock return forecasting, historical portfoli
 
 Frontend design approach: adapted from [Unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky (CC BY 4.0). The interface uses restrained typography, aligned financial tables, one muted accent and meaningful chart colors. No new frontend framework or runtime dependency is required.
 
+## Data and model files
+
+The repository contains source code only. Market data, trained models, the local database and Python environments are excluded by `.gitignore`, because they are large binary files that GitHub handles poorly. Download them separately from the project's shared drive and place them as shown below.
+
+| Download | Extract into the folder containing `app.py` so that these paths exist | Used by |
+| - | - | - |
+| Stock data ZIP | `data/stock/raw/stock_prices.csv` (with its raw metadata), `data/stock/processed/panel_features.npz`, `data/stock/processed/feature_list.csv` | Stock prediction, backtesting and paper trading |
+| Stock models ZIP | `models/stock/releases/original/` (six model/settings pairs, `parity_check.json`) | Stock prediction, backtesting and paper trading |
+| Crypto release ZIP | `models/crypto/releases/<release_id>/` (`manifest.json`, `frame.csv.gz`, `market.csv.gz`, `forecasts.csv.gz`, `forecast_selection.csv`, `policies/`, `scalers/`) | Crypto prediction and backtesting |
+
+Expected layout after extraction:
+
+```text
+FYP/
+├─ app.py
+├─ data/
+│  ├─ stock/raw/stock_prices.csv
+│  └─ stock/processed/panel_features.npz, feature_list.csv
+└─ models/
+   ├─ manifest.example.json          (in the repository)
+   ├─ stock/releases/original/        (stock models)
+   └─ crypto/releases/<release_id>/   (crypto release)
+```
+
+From the folder containing `app.py`, extract each ZIP into its destination. For the crypto release, whose ZIP holds one `<release_id>` folder:
+
+```powershell
+New-Item -ItemType Directory -Force models\crypto\releases
+Expand-Archive -Path "$HOME\Downloads\crypto_release.zip" -DestinationPath models\crypto\releases
+Test-Path models\crypto\releases\*\manifest.json
+```
+
+The last command should print `True`. Place the stock files the same way, so that the paths in the table exist. If Windows adds an extra folder level (for example `models\crypto\releases\crypto_release\<release_id>`), move the inner folder up one level. The crypto release verifies every file's checksum when it loads, so do not edit or rename files inside it. Without a crypto release, the crypto pages show a message explaining what to add, and the stock pages still work.
+
+The SQLite database `data/investment.db` and the `logs/` folder are created automatically on first start. Create the Python environment yourself (see the next section); it is never shared. Do not commit anything under `data/` or `models/` (except `models/manifest.example.json`), `.venv/` or `.env`.
+
+To share a new crypto release, zip its folder from the repository root, for example `Compress-Archive -Path models\crypto\releases\<release_id> -DestinationPath crypto_release.zip`, and upload the ZIP to the shared drive.
+
 ## Apply the source update
 
 1. Back up the entire existing application folder, especially `data/` and `models/`.
@@ -58,7 +96,37 @@ python -m scripts.rebalance_portfolios
 
 This schedules the next eligible open. A subsequent data refresh reconciles the simulated fill using the completed daily bar. A missed execution is skipped, not backdated. Daily valuations and realized returns accrue over time. If a provider revises historical adjusted prices after positions are held, the existing price-basis guard blocks the refresh rather than silently corrupting holdings.
 
-The existing monthly candidate training command is retained but automatic validation/activation has not been approved. Do not schedule it yet. Crypto integration remains disabled until the compatible forecasting models and allocation policy are supplied. The current source update is focused on the stock interface and historical simulation.
+The existing monthly candidate training command is retained but automatic validation/activation has not been approved. Do not schedule it yet. Crypto paper trading remains disabled; historical crypto replay is described below. The current source update is focused on the stock interface and historical simulation.
+
+## Historical crypto prediction and backtesting
+
+The crypto pages replay a frozen research release: hourly BTC, ETH and ADA spot trading by PPO policies (B2 market only; M1, M2, M4, M5 with forecast signals) against equal-weight buy and hold (B1) on the September–November 2026 holdout. They never change the crypto paper account. Live crypto paper trading is not connected yet.
+
+- **Crypto backtesting** replays every saved policy for a chosen date range and capital, with the release's fees, spread, slippage, 50% coin cap, stop-loss and take-profit. It shows mean equity, drawdown and coin prices per strategy, a seed-by-seed table, and the allocation and trades of one selected policy.
+- **Crypto prediction** shows frozen forecasters by coin, target and horizon (1h to 30d). The filters list only combinations with an exported model. Regression targets (log return, MFE, MAE) are compared with realized hourly outcomes once their horizon has matured. Classification targets show predicted class shares and probabilities.
+
+The app needs only NumPy and pandas for this. The research run is converted once into a release under `models/crypto/releases/<release_id>/` (ignored by git; share it as a zip like the stock models):
+
+1. In the research notebook `02_trading_simulation.ipynb`, after the simulation cell, save the replay inputs:
+
+```python
+# Save the replay inputs so scripts.export_crypto_bundle can package this evaluation for the dashboard.
+period, frame = next(iter(frames.items()))
+frame.to_csv(EVAL_DIR / "holdout_frame.csv.gz", index=False)
+start, end = PERIODS[period]
+forecasts = [read_forecast(row, start - HOUR, end)[0].rename(columns=lambda c: c.removeprefix(f"{row.key}_")).assign(key=row.key) for _, row in manifest.iterrows()]
+pd.concat(forecasts, ignore_index=True).to_csv(EVAL_DIR / "holdout_forecasts.csv.gz", index=False)
+```
+
+   Optionally, to show more horizons than the PPO inputs, also write `dashboard_selection.csv` (columns `coin, target, horizon, key, model, feature_set, training_window, threshold, metric, score`) and `dashboard_forecasts.csv.gz` (columns `available_at_utc, key` and the prediction or class-probability columns) to the same folder. Without them, only the PPO input horizons are shown.
+
+2. With the research environment (it needs `stable-baselines3` and `joblib` to read the saved files), from this folder:
+
+```powershell
+python -m scripts.export_crypto_bundle <path to training_run>\simulations\<evaluation>
+```
+
+The exporter verifies the training checksums, converts each PPO actor to NumPy arrays and checks it against `PPO.predict(deterministic=True)`, then replays the full holdout and compares the final equity of every policy with notebook 02. The newest release is used unless `CRYPTO_RELEASE` names a folder in `.env`. Each file's checksum is verified when the app loads the release.
 
 ## Verification and limitations
 

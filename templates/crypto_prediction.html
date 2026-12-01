@@ -1,7 +1,72 @@
 {% extends "base.html" %}
 {% block title %}Crypto prediction | Investment Lab{% endblock %}
+{% macro num(value, fmt='%.4f') %}{% if value is none %}—{% else %}{{ fmt|format(value) }}{% endif %}{% endmacro %}
 {% block content %}
 <h1>Crypto prediction</h1>
-<p class="subtitle">Independent cryptocurrency forecasting</p>
-<section class="panel"><h2>Model not connected</h2><p>{{ status }}</p></section>
+<p class="subtitle">Historical forecasts of the frozen trained models on unseen holdout data{% if release %} · Release {{ release.release_id }}{% endif %}</p>
+{% if options %}
+<form class="filters panel" method="get">
+    <label>Coin<select name="coin" onchange="this.form.submit()">{% for item in options %}<option value="{{ item }}" {{ 'selected' if item == coin }}>{{ item }}</option>{% endfor %}</select></label>
+    <label>Forecast target<select name="target" onchange="this.form.submit()">{% for item in options[coin] %}<option value="{{ item }}" {{ 'selected' if item == target }}>{{ targets.get(item, item) }}</option>{% endfor %}</select></label>
+    <label>Horizon<select name="horizon" onchange="this.form.submit()">{% for item in options[coin][target] %}<option value="{{ item.horizon }}" {{ 'selected' if item.horizon == horizon }}>{{ item.horizon }}</option>{% endfor %}</select></label>
+    <button type="submit">Show forecasts</button>
+</form>
+<p class="small muted">Only the coins, targets and horizons with an exported model are listed.</p>
+{% endif %}
+{% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+{% if view %}
+{% set s = view.selection %}
+<section class="panel">
+    <div class="section-heading"><h2>{{ view.coin }} · {{ view.target_label }} · {{ view.horizon }} ahead</h2><span class="small muted">{{ view.count }} forecasts in the holdout</span></div>
+    <dl class="details">
+        <dt>Model</dt><dd>{{ s.model }}</dd>
+        <dt>Forecast horizon</dt><dd>{{ s.horizon }} ({{ view.hours }} hours)</dd>
+        <dt>Features / history</dt><dd>{{ s.feature_set }} · {{ s.training_window }}</dd>
+        {% if s.threshold %}<dt>Label threshold</dt><dd>{{ s.threshold }}</dd>{% endif %}
+        {% if s.metric %}<dt>Validation score (selection)</dt><dd>{{ s.metric }} {{ s.score }}</dd>{% endif %}
+    </dl>
+    <p class="small muted">Each forecast becomes available when its input candle closes ({{ 'hourly' if s.feature_set in ('F1', 'F2') else 'daily' }} candles) and is held until the next one. The model was fitted before 1 September 2024 and is not retrained.</p>
+</section>
+{% if view.regression %}
+<section class="panel">
+    <h2>Accuracy on matured holdout forecasts</h2>
+    {% if view.metrics %}
+    <div class="stat-grid four">
+        <div><span>Matured forecasts</span><strong>{{ view.metrics.matured }}</strong></div>
+        <div><span>RMSE ({{ view.unit }})</span><strong>{{ num(view.metrics.rmse) }}</strong></div>
+        <div><span>MAE ({{ view.unit }})</span><strong>{{ num(view.metrics.mae) }}</strong></div>
+        {% if view.target == 'log_return' %}<div><span>Direction correct</span><strong>{{ '%.1f%%'|format(view.metrics.direction_accuracy * 100) }}</strong></div>{% else %}<div><span>Correlation</span><strong>{{ num(view.metrics.correlation, '%.3f') }}</strong></div>{% endif %}
+    </div>
+    {% if view.target == 'log_return' %}<p class="small muted">RMSE reduction vs always predicting zero: {{ num(view.metrics.rmse_reduction_pct, '%+.2f%%') }} · Correlation {{ num(view.metrics.correlation, '%.3f') }}</p>{% endif %}
+    {% else %}<p class="empty">No forecast has matured yet: the {{ s.horizon }} window extends past the exported data.</p>{% endif %}
+    <p class="small muted">Actual values use hourly candles after the forecast origin: {% if view.target == 'log_return' %}ln(close at origin + horizon ÷ close at origin){% elif view.target == 'mfe' %}highest high above the origin close, in % points{% else %}lowest low below the origin close, in % points{% endif %}.</p>
+</section>
+{% else %}
+<section class="panel">
+    <h2>Predicted classes</h2>
+    <div class="table-responsive"><table><thead><tr><th>Class</th><th class="number">Predicted share</th><th class="number">Mean probability</th></tr></thead>
+    <tbody>{% for row in view.metrics.classes %}<tr><td>{{ row.label }}</td><td class="number">{{ '%.2f%%'|format(row.predicted_share_pct) }}</td><td class="number">{{ '%.3f'|format(row.mean_probability) }}</td></tr>{% endfor %}</tbody></table></div>
+    <p class="small muted">A share near 100% for one class means the model mostly follows the majority class and carries little information.</p>
+</section>
+{% endif %}
+<section class="panel">
+    <h2>Forecasts over the holdout</h2>
+    <div id="crypto-forecast-price" class="small-chart"></div>
+    <div id="crypto-forecast-chart" class="chart"></div>
+    <script type="application/json" id="crypto-forecast-data">{{ {'price': view.price, 'chart': view.chart, 'regression': view.regression, 'unit': view.unit if view.regression else 'probability'}|tojson }}</script>
+</section>
+<section class="panel">
+    <h2>Latest forecasts</h2>
+    <div class="table-responsive"><table>
+        {% if view.regression %}
+        <thead><tr><th>Available at (UTC)</th><th class="number">Predicted</th><th class="number">Actual</th><th class="number">Error</th></tr></thead>
+        <tbody>{% for row in view.table %}<tr><td>{{ row.origin }}</td><td class="number">{{ num(row.predicted) }}</td><td class="number">{{ num(row.actual) if row.actual is not none else 'Not matured' }}</td><td class="number">{{ num(row.predicted - row.actual) if row.actual is not none else '—' }}</td></tr>{% endfor %}</tbody>
+        {% else %}
+        <thead><tr><th>Available at (UTC)</th><th>Predicted class</th>{% for name in view.class_names %}<th class="number">{{ name }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for row in view.table %}<tr><td>{{ row.origin }}</td><td>{{ row.predicted }}</td>{% for name in view.class_names %}<td class="number">{{ '%.3f'|format(row[name]) }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+        {% endif %}
+    </table></div>
+    <p class="small muted">Latest 48 forecasts shown.</p>
+</section>
+{% endif %}
 {% endblock %}
