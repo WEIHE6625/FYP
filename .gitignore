@@ -9,8 +9,9 @@ models/
 
 feature_selection/
 
-
 lightning_logs/
+
+rf-learning/_work
 
 # Generated model reports, plots, and checkpoints
 results/
