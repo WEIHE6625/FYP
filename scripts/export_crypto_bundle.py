@@ -4,7 +4,8 @@ Run with the research environment (it needs stable-baselines3 and joblib to read
 
     python -m scripts.export_crypto_bundle <training_run>/simulations/<evaluation>
 
-The evaluation folder must contain holdout_frame.csv.gz and holdout_forecasts.csv.gz written by notebook 02.
+The evaluation folder must contain holdout_frame.csv.gz and holdout_forecasts.csv.gz written by notebook 02, and
+live_models/ written by scripts.crypto_dashboard_forecasts for the live prediction page.
 The dashboard itself only needs NumPy and pandas to replay the exported policies.
 """
 from datetime import datetime, timezone
@@ -19,7 +20,7 @@ import pandas as pd
 
 import config
 from services.crypto.bundle import BUNDLE_FORMAT, sha256_file
-from services.crypto.environment import COINS, HOUR
+from services.crypto.environment import COINS, HOUR, TradingConfig
 from services.crypto.policy import NumpyPolicy
 
 OHLCV = ("open", "high", "low", "close", "volume")
@@ -92,6 +93,9 @@ def main() -> None:
             raise ValueError(f"Training artifact changed after completion: {name}")
     settings = json.loads((run / "run_config.json").read_text())
     holdout = json.loads((simulation / "holdout_config.json").read_text())
+    # Notebook 02 replays every portfolio with its own starting capital; the policies see equity relative to it.
+    trading = {**settings["trading"], "initial_capital": holdout.get("initial_capital", settings["trading"]["initial_capital"])}
+    TradingConfig.from_saved(trading)  # Fails early for runs trained with the retired stop-loss / take-profit rules.
     for name in ("holdout_frame.csv.gz", "holdout_forecasts.csv.gz"):
         if not (simulation / name).exists():
             raise FileNotFoundError(f"{simulation / name} is missing. Run the export cell at the end of notebook 02 first.")
@@ -107,17 +111,9 @@ def main() -> None:
     frame = frame[needed + sorted({c for cols in columns.values() for c in cols}, key=list(frame.columns).index)]
     frame["open_time_utc"] = pd.to_datetime(frame.open_time_utc, utc=True)
     forecasts = pd.read_csv(simulation / "holdout_forecasts.csv.gz")
-    # Optional extra forecasters for the dashboard (one per coin, target and horizon), written by the research notebooks.
-    dashboard = None
-    if (simulation / "dashboard_selection.csv").exists():
-        dashboard = pd.read_csv(simulation / "dashboard_selection.csv", keep_default_na=False)
-        extra = pd.read_csv(simulation / "dashboard_forecasts.csv.gz")
-        if set(extra.key) & set(forecasts.key):
-            extra = extra.loc[~extra.key.isin(set(forecasts.key))]  # PPO forecasts already exported under the same key.
-        missing = sorted(set(dashboard.key) - set(extra.key) - set(forecasts.key))
-        if missing:
-            raise ValueError(f"Dashboard forecasters without predictions: {missing[:5]}")
-        forecasts = pd.concat([forecasts, extra], ignore_index=True)
+    live = simulation / "live_models"
+    if not (live / "models.json").is_file():
+        print("No live_models folder: the release will have no live forecasts. Run scripts.crypto_dashboard_forecasts first.")
     market = read_market(Path(holdout["collection"]), start, end)
 
     release_id = args.release_id or f"{run.name}__{simulation.name}"
@@ -133,8 +129,9 @@ def main() -> None:
         market.to_csv(staging / "market.csv.gz", index=False)
         forecasts.to_csv(staging / "forecasts.csv.gz", index=False)
         shutil.copy2(run / "forecast_selection.csv", staging / "forecast_selection.csv")
-        if dashboard is not None:
-            dashboard.to_csv(staging / "dashboard_selection.csv", index=False)
+        if (live / "models.json").is_file():
+            shutil.copytree(live, staging / "live")  # Best model per coin, target and horizon, for the live prediction page.
+            shutil.copy2(simulation / "dashboard_selection.csv", staging / "dashboard_selection.csv")
         if (simulation / "metrics_by_seed.csv").exists():
             pd.read_csv(simulation / "metrics_by_seed.csv")[["strategy", "seed", "final_usdt", "net_return_pct", "max_drawdown_pct"]].to_csv(staging / "reference_metrics.csv", index=False)
 
@@ -162,7 +159,7 @@ def main() -> None:
         manifest = {"format": BUNDLE_FORMAT, "release_id": release_id, "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     "training_run": run.name, "simulation": simulation.name, "period": {"name": holdout.get("period"), "start": str(start), "end_exclusive": str(end)},
                     "train_start": settings["train_start"], "train_end": settings["train_end"], "coins": list(COINS), "strategies": strategies, "seeds": seeds, "columns": columns,
-                    "trading": settings["trading"], "reward": settings.get("reward"), "timesteps": settings.get("timesteps"), "ppo": settings.get("ppo"),
+                    "trading": trading, "reward": settings.get("reward"), "timesteps": settings.get("timesteps"), "ppo": settings.get("ppo"),
                     "files": {name: sha256_file(staging / name) for name in files}}
         (staging / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         if target.exists():

@@ -11,7 +11,7 @@ routes = Blueprint("crypto", __name__, url_prefix="/crypto")
 RELEASE_ERRORS = (ValueError, OSError, KeyError, RuntimeError)
 
 
-# Historical forecasts of the frozen winners that feed the PPO policies.
+# Live forecasts: the best model for each coin, target and horizon, run on the latest completed candle.
 @routes.get("/prediction")
 def prediction() -> str:
 
@@ -22,12 +22,12 @@ def prediction() -> str:
         release = load_release()
         options = forecast_options(release)
         if not options:
-            raise ValueError("This release contains no forecasters.")
-        # Keep each choice valid for the one before it: only combinations that were exported are offered.
+            raise ValueError("This release contains no forecasting models.")
+        # Keep each choice valid for the one before it: only combinations with a model are offered.
         coin = coin if coin in options else next(iter(options))
         target = target if target in options[coin] else next(iter(options[coin]))
         horizons = [item["horizon"] for item in options[coin][target]]
-        horizon = horizon if horizon in horizons else next((item["horizon"] for item in options[coin][target] if item["ppo_group"]), horizons[0])
+        horizon = horizon if horizon in horizons else horizons[0]
         view = forecast_view(coin, target, horizon)
     except RELEASE_ERRORS as exception:
         error = str(exception)

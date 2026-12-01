@@ -17,8 +17,8 @@
 <p class="small muted">
     Policies were trained on {{ release.train_start[:10] }} → {{ release.train_end[:10] }} and are replayed on unseen hours from {{ release.period.start[:10] }}. Each hour the policy observes a completed candle, trades at the next open and is marked at the next close.
     Costs: {{ '%.2f'|format(release.trading.fee_rate * 100) }}% fee + {{ '%.2f'|format((release.trading.half_spread_rate + release.trading.slippage_rate) * 100) }}% spread and slippage.
-    Rules: coin cap {{ '%.0f'|format(release.trading.get('max_coin_weight', 1) * 100) }}%{% if release.trading.get('stop_loss') %}, stop-loss −{{ '%.0f'|format(release.trading.stop_loss * 100) }}%{% endif %}{% if release.trading.get('take_profit') %}, take-profit +{{ '%.0f'|format(release.trading.take_profit * 100) }}% (sell {{ '%.0f'|format(release.trading.take_profit_fraction * 100) }}%){% endif %}.
-    Buy and hold (B1) has no rules. Backtests never change the paper account.
+    Rule: a buy never lifts one coin above {{ '%.0f'|format(release.trading.get('max_coin_weight', 1) * 100) }}% of equity; the policy decides every sale.
+    Buy and hold (B1) has no cap. Backtests never change the paper account.
 </p>
 {% endif %}
 {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
@@ -47,7 +47,7 @@
 <section class="panel">
     <h2>Strategy comparison</h2>
     <div class="table-responsive"><table>
-        <thead><tr><th>Strategy</th><th class="number">Net return</th><th class="number">± seeds</th><th class="number">Before costs</th><th class="number">Max drawdown</th><th class="number">Sharpe</th><th class="number">Invested</th><th class="number">Fills</th><th class="number">Fees (USDT)</th><th class="number">Stop / TP / cap</th><th class="number">vs buy and hold</th></tr></thead>
+        <thead><tr><th>Strategy</th><th class="number">Net return</th><th class="number">± seeds</th><th class="number">Before costs</th><th class="number">Max drawdown</th><th class="number">Sharpe</th><th class="number">Invested</th><th class="number">Fills</th><th class="number">Fees (USDT)</th><th class="number">vs buy and hold</th></tr></thead>
         <tbody>{% for row in result.summary %}<tr>
             <td>{{ row.strategy }} · {{ row.label }}</td>
             <td class="number {{ 'positive' if row.net_return_pct_mean >= 0 else 'negative' }}">{{ pct(row.net_return_pct_mean) }}</td>
@@ -58,7 +58,6 @@
             <td class="number">{{ pct(row.mean_invested_pct_mean, false) }}</td>
             <td class="number">{{ num(row.fills_mean, '%.0f') }}</td>
             <td class="number">{{ num(row.fees_usdt_mean) }}</td>
-            <td class="number">{{ num(row.stop_losses_mean, '%.1f') }} / {{ num(row.take_profits_mean, '%.1f') }} / {{ num(row.cap_trims_mean, '%.1f') }}</td>
             <td class="number">{{ pct(row.excess_b1_pp_mean) }}</td>
         </tr>{% endfor %}</tbody>
     </table></div>
@@ -80,15 +79,15 @@
 </section>
 {% if detail %}
 <section class="panel" id="detail">
-    <div class="section-heading"><h2>{{ detail.strategy }} · {{ detail.label }}{% if detail.seed >= 0 %} · seed {{ detail.seed }}{% endif %}</h2><span class="small muted">{{ detail.trade_count }} fills{% for reason, count in detail.reasons.items() %} · {{ reason|replace('_', ' ') }} {{ count }}{% endfor %}</span></div>
+    <div class="section-heading"><h2>{{ detail.strategy }} · {{ detail.label }}{% if detail.seed >= 0 %} · seed {{ detail.seed }}{% endif %}</h2><span class="small muted">{{ detail.trade_count }} fills{% for side, count in detail.sides.items() %} · {{ side }} {{ count }}{% endfor %}</span></div>
     <div id="crypto-detail-equity" class="small-chart"></div>
     <div id="crypto-detail-weights" class="chart"></div>
     <script type="application/json" id="crypto-detail-data">{{ detail.chart|tojson }}</script>
     <p class="small muted">Net equity includes fees, spread and slippage; the cost-free line replays the same actions without them. Weights are the share of equity in cash and each coin at each hourly close.</p>
     <h2>Latest trades</h2>
     <div class="table-responsive"><table>
-        <thead><tr><th>Time (UTC)</th><th>Coin</th><th>Side</th><th>Triggered by</th><th class="number">Quantity</th><th class="number">Fill price</th><th class="number">Value (USDT)</th><th class="number">Fee</th></tr></thead>
-        <tbody>{% for row in detail.trades %}<tr><td>{{ row.timestamp }}</td><td>{{ row.coin }}</td><td>{{ row.side }}</td><td>{{ row.reason|replace('_', ' ') }}</td><td class="number">{{ '%.6f'|format(row.quantity) }}</td><td class="number">{{ '{:,.4f}'.format(row.price) }}</td><td class="number">{{ '{:,.2f}'.format(row.reference_notional) }}</td><td class="number">{{ '%.4f'|format(row.fee) }}</td></tr>{% else %}<tr><td colspan="8" class="empty">No trades.</td></tr>{% endfor %}</tbody>
+        <thead><tr><th>Time (UTC)</th><th>Coin</th><th>Side</th><th class="number">Quantity</th><th class="number">Fill price</th><th class="number">Value (USDT)</th><th class="number">Fee</th></tr></thead>
+        <tbody>{% for row in detail.trades %}<tr><td>{{ row.timestamp }}</td><td>{{ row.coin }}</td><td>{{ row.side }}</td><td class="number">{{ '%.6f'|format(row.quantity) }}</td><td class="number">{{ '{:,.4f}'.format(row.price) }}</td><td class="number">{{ '{:,.2f}'.format(row.reference_notional) }}</td><td class="number">{{ '%.4f'|format(row.fee) }}</td></tr>{% else %}<tr><td colspan="7" class="empty">No trades.</td></tr>{% endfor %}</tbody>
     </table></div>
     <p class="small muted">Latest 100 fills shown; all fills are included in the results.</p>
 </section>

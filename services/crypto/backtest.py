@@ -19,8 +19,8 @@ LABELS = {"B1": "Buy and hold", "B2": "PPO market only", "M1": "PPO + log return
 # Replay one policy (or buy-and-hold when policy is None) with costs, and the same actions without costs.
 def simulate(frame: pd.DataFrame, columns: list[str], config, policy) -> tuple[pd.DataFrame, pd.DataFrame]:
 
-    if policy is None:  # B1 is a pure buy-and-hold benchmark without the cap, stop-loss or take-profit.
-        config = replace(config, max_coin_weight=1.0, stop_loss=0.0, take_profit=0.0)
+    if policy is None:  # B1 is a pure equal-weight buy-and-hold benchmark without the coin cap.
+        config = replace(config, max_coin_weight=1.0)
     net = SpotEnvironment(frame, columns, config)
     gross = SpotEnvironment(frame, columns, replace(config, fee_rate=0, half_spread_rate=0, slippage_rate=0))
     if policy is not None and policy.observation_size != net.observation_size:
@@ -55,12 +55,11 @@ def metrics_for(history: pd.DataFrame, orders: pd.DataFrame) -> dict:
     years = (history.timestamp.iloc[-1] - history.timestamp.iloc[0]).total_seconds() / (365 * 86400)
     annual = np.expm1(np.log(equity.iloc[-1] / equity.iloc[0]) / years) if years > 0 else np.nan
     drawdown = (equity / equity.cummax() - 1).min()
-    reasons = orders.reason.value_counts() if len(orders) else pd.Series(dtype=int)
 
     return dict(final_usdt=equity.iloc[-1], net_return_pct=100 * (equity.iloc[-1] / equity.iloc[0] - 1), gross_return_pct=100 * (history.gross_equity.iloc[-1] / equity.iloc[0] - 1), annual_return_pct=100 * annual,
                 max_drawdown_pct=100 * drawdown, sharpe=daily.mean() / vol * np.sqrt(365) if vol > 0 else np.nan, sortino=daily.mean() / downside * np.sqrt(365) if downside > 0 else np.nan, annual_vol_pct=100 * vol * np.sqrt(365),
                 fills=len(orders), fees_usdt=float(orders.fee.sum()), friction_usdt=float(orders.friction_cost.sum()), turnover=float(orders.reference_notional.sum() / equity.mean()),
-                mean_invested_pct=100 * (1 - history.cash_weight.mean()), stop_losses=int(reasons.get("stop_loss", 0)), take_profits=int(reasons.get("take_profit", 0)), cap_trims=int(reasons.get("cap", 0)))
+                mean_invested_pct=100 * (1 - history.cash_weight.mean()))
 
 
 def parse_settings(release: Release, start: str | None, end: str | None, capital: str | float | None) -> tuple[pd.Timestamp, pd.Timestamp, float]:
@@ -144,4 +143,4 @@ def policy_detail(result: dict, strategy: str, seed: int) -> dict:
     return {"strategy": strategy, "label": LABELS.get(strategy, strategy), "seed": key[1],
             "chart": {"times": history.timestamp.dt.strftime("%Y-%m-%dT%H:%M:%SZ").tolist(), "net": history.equity.round(4).tolist(), "gross": history.gross_equity.round(4).tolist(),
                       "weights": {name: (history[f"{name}_weight"] * 100).round(3).tolist() for name in ["cash", *COINS]}},
-            "reasons": orders.reason.value_counts().to_dict(), "trades": records(trades), "trade_count": len(orders)}
+            "sides": orders.side.value_counts().to_dict(), "trades": records(trades), "trade_count": len(orders)}

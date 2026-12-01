@@ -1,14 +1,24 @@
+"""Live crypto forecasts: the best model for each coin, target and horizon, run on the latest completed candle.
+
+Market and external data are fetched on demand and kept in memory only (services.crypto.live_data).
+"""
+from functools import lru_cache
+from pathlib import Path
 import math
 
 import numpy as np
 import pandas as pd
 
 from services.crypto.bundle import Release, load_release
-from services.crypto.environment import COINS, HOUR
+from services.crypto.environment import COINS
+from services.crypto.live_data import STEP, fetched_at, live_frame
+from services.crypto.live_models import LiveModel, load_models
 
-TARGETS = {"log_return": "Log return", "mfe": "Maximum favourable excursion (MFE)", "mae": "Maximum adverse excursion (MAE)", "triple_barrier": "TP / Hold / SL", "trend_direction": "Trend direction", "event_direction": "TP vs SL given an event"}
+TARGETS = {"log_return": "Log return", "mfe": "Maximum favourable excursion (MFE)", "mae": "Maximum adverse excursion (MAE)", "triple_barrier": "TP / Hold / SL", "trend_direction": "Trend direction"}
 REGRESSION = {"log_return", "mfe", "mae"}
 CLASS_LABELS = {"p_tp": "Take profit", "p_hold": "Hold", "p_sl": "Stop loss", "p_up": "Up", "p_neutral": "Sideways", "p_down": "Down"}
+TRACK = {"1h": 72, "1d": 60}  # Recent origins re-forecast to show how the model has been doing.
+PRICE_WINDOW = {"1h": 168, "1d": 120}
 
 
 def horizon_hours(text: str) -> int:
@@ -20,105 +30,122 @@ def horizon_hours(text: str) -> int:
     return number * (24 if unit == "d" else 1)
 
 
-CATALOGUE_FIELDS = ["coin", "target", "horizon", "key", "model", "feature_set", "training_window", "threshold", "metric", "score"]
+@lru_cache(maxsize=4)
+def _models(folder: Path) -> dict[str, LiveModel]:
+
+    if not (folder / "live" / "models.json").is_file():
+        raise ValueError("This crypto release has no live forecasting models. Export it again with scripts.crypto_dashboard_forecasts.")
+
+    return load_models(folder / "live")
 
 
-# Every exported forecaster, one row per coin, target and horizon. The PPO inputs are always included and
-# tagged with their Short/Long group; optional dashboard forecasters add the other horizons.
-def catalogue(release: Release) -> pd.DataFrame:
+def models(release: Release) -> dict[str, LiveModel]:
 
-    ppo = release.selection.assign(ppo_group=release.selection.group)
-    rows = ppo if release.dashboard is None else pd.concat([ppo, release.dashboard.assign(ppo_group="")], ignore_index=True)
-    rows = rows.reindex(columns=[*CATALOGUE_FIELDS, "ppo_group"]).fillna("")
-    rows = rows.loc[rows.key.isin(set(release.forecasts.key))]  # Only forecasters whose predictions were exported.
-    rows = rows.sort_values("ppo_group", ascending=False).drop_duplicates(["coin", "target", "horizon"], keep="first")
-    rows["hours"] = rows.horizon.map(horizon_hours)
-
-    return rows.reset_index(drop=True)
+    return _models(release.folder)
 
 
-# Options for the prediction page filters: only the coins, targets and horizons that actually exist.
+# The horizon group of the 30 models that feed the PPO policies, marked on the page.
+def ppo_groups(release: Release) -> dict[tuple, str]:
+
+    return {(r.coin, r.target, r.horizon): r.group for r in release.selection.itertuples()}
+
+
+# Options for the page filters: only the coins, targets and horizons that have a model.
 def forecast_options(release: Release) -> dict:
 
-    rows = catalogue(release)
+    groups = ppo_groups(release)
     coin_order, target_order = {c: i for i, c in enumerate(COINS)}, {t: i for i, t in enumerate(TARGETS)}
-    rows = rows.assign(c=rows.coin.map(lambda c: coin_order.get(c, 99)), t=rows.target.map(lambda t: target_order.get(t, 99))).sort_values(["c", "t", "hours"])
+    specs = sorted((m.spec for m in models(release).values()), key=lambda s: (coin_order.get(s["coin"], 99), target_order.get(s["target"], 99), s["hours"]))
     options = {}
-    for row in rows.itertuples():
-        options.setdefault(row.coin, {}).setdefault(row.target, []).append({"horizon": row.horizon, "ppo_group": row.ppo_group})
+    for s in specs:
+        options.setdefault(s["coin"], {}).setdefault(s["target"], []).append({"horizon": s["horizon"], "ppo_group": groups.get((s["coin"], s["target"], s["horizon"]), "")})
 
     return options
 
 
-# Realized value at each forecast origin. The origin price is the close of the candle that ended at available_at.
-def realized(market: pd.DataFrame, origins: pd.Series, target: str, hours: int) -> np.ndarray:
+# Realized value for each origin row, k candles ahead within the same contiguous segment; NaN until it has happened.
+def realized(frame: pd.DataFrame, positions: np.ndarray, target: str, steps: int) -> np.ndarray:
 
-    close, high, low = (market[k].to_numpy() for k in ("close", "high", "low"))
-    index = pd.Index(market.open_time_utc)
-    values = np.full(len(origins), np.nan)
-    for n, at in enumerate(origins):
-        first = index.get_indexer([at - HOUR])[0]
-        last = first + hours
-        if first < 0 or last >= len(market) or market.open_time_utc.iloc[last] - market.open_time_utc.iloc[first] != pd.Timedelta(hours=hours):
-            continue  # Not matured inside the exported window, or the hourly path has a gap.
-        base = close[first]
+    close, high, low, segment = (frame[c].to_numpy(dtype=float) for c in ("close", "high", "low", "segment_id"))
+    values = np.full(len(positions), np.nan)
+    for n, p in enumerate(positions):
+        last = p + steps
+        if last >= len(frame) or segment[last] != segment[p]:
+            continue
         if target == "log_return":
-            values[n] = math.log(close[last] / base)
+            values[n] = math.log(close[last] / close[p])
         elif target == "mfe":
-            values[n] = max(0.0, 100 * (high[first + 1:last + 1].max() / base - 1))
+            values[n] = max(0.0, 100 * (high[p + 1:last + 1].max() / close[p] - 1))
         elif target == "mae":
-            values[n] = max(0.0, 100 * (1 - low[first + 1:last + 1].min() / base))
+            values[n] = max(0.0, 100 * (1 - low[p + 1:last + 1].min() / close[p]))
 
     return values
 
 
-# Forecasts of one frozen winner over the holdout, with realized outcomes for matured regression origins.
-def forecast_view(coin: str, target: str, horizon: str, release_id: str | None = None) -> dict:
+def _iso(values) -> list[str]:
+
+    return pd.DatetimeIndex(values).strftime("%Y-%m-%dT%H:%M:%SZ").tolist()
+
+
+# Forecast of one model from the latest completed candle, plus its recent forecasts and how they turned out.
+def forecast_view(coin: str, target: str, horizon: str, release_id: str | None = None, now: pd.Timestamp | None = None) -> dict:
 
     release = load_release(release_id)
-    rows = catalogue(release)
-    rows = rows.loc[rows.coin.eq(coin) & rows.target.eq(target) & rows.horizon.eq(horizon)]
-    if rows.empty:
-        raise ValueError("No exported forecaster matches this coin, target and horizon.")
-    row = rows.iloc[0]
-    hours = int(row.hours)
-    forecasts = release.forecasts.loc[release.forecasts.key.eq(row.key)].dropna(axis=1, how="all").sort_values("available_at_utc").reset_index(drop=True)
-    value_columns = [c for c in forecasts.columns if c not in ("available_at_utc", "key")]
-    market = _market(release, coin)
-    start, end = release.period
-    forecasts = forecasts.loc[forecasts.available_at_utc.gt(start - HOUR) & forecasts.available_at_utc.le(end)].reset_index(drop=True)
-    times = forecasts.available_at_utc.dt.strftime("%Y-%m-%dT%H:%M:%SZ").tolist()
-    view = {"coin": coin, "target": target, "target_label": TARGETS.get(target, target), "horizon": horizon, "ppo_group": row.ppo_group, "hours": hours, "selection": row.to_dict(), "count": len(forecasts),
-            "price": {"times": market.open_time_utc.add(HOUR).dt.strftime("%Y-%m-%dT%H:%M:%SZ").tolist(), "close": market.close.round(6).tolist()}, "regression": target in REGRESSION}
+    key = f"{coin}_{target}_{horizon}"
+    model = models(release).get(key)
+    if model is None:
+        raise ValueError("No model matches this coin, target and horizon.")
+    spec = model.spec
+    frequency = spec["frequency"]
+    step = STEP[frequency]
+    steps = spec["hours"] // (1 if frequency == "1h" else 24)
+    frame = live_frame(coin, frequency, now)
+    positions = np.arange(max(0, len(frame) - TRACK[frequency]), len(frame))
+    predictions = model.predict(frame, positions)
+    latest = positions[-1]
+    if not np.isfinite(predictions[-1]).all():
+        raise ValueError("The latest candle does not have a complete input window for this model yet.")
+    origin_open = frame.open_time_utc.iloc[latest]
+    made_at = origin_open + step
+    close = float(frame.close.iloc[latest])
+    inputs = frame[model.predictors].iloc[latest]
+    view = {"coin": coin, "target": target, "target_label": TARGETS.get(target, target), "horizon": horizon, "hours": spec["hours"], "spec": spec,
+            "ppo_group": ppo_groups(release).get((coin, target, horizon), ""), "frequency": frequency, "regression": target in REGRESSION,
+            "origin_open": origin_open, "made_at": made_at, "target_time": made_at + pd.Timedelta(hours=spec["hours"]), "close": close,
+            "missing_inputs": sorted(inputs.index[inputs.isna()]), "input_count": len(model.predictors), "fetched_at": fetched_at(coin, frequency)}
+    times = frame.open_time_utc.iloc[positions] + step
+    window = frame.iloc[-PRICE_WINDOW[frequency]:]
+    price = {"times": _iso(window.open_time_utc + step), "close": window.close.round(6).tolist(), "made_at": _iso([made_at])[0], "target_time": _iso([view["target_time"]])[0], "origin_close": close}
 
     if target in REGRESSION:
-        predicted = forecasts[value_columns[0]].to_numpy(dtype=float)
-        actual = realized(market, forecasts.available_at_utc, target, hours)
-        matured = ~np.isnan(actual)
-        error = predicted[matured] - actual[matured]
-        metrics = None
+        value = float(predictions[-1, 0])
+        if target == "log_return":
+            view.update(prediction=value, change_pct=100 * math.expm1(value), implied_price=close * math.exp(value), unit="log units")
+            price["levels"] = [{"name": "Forecast price", "value": view["implied_price"]}]
+        else:
+            level = close * (1 + value / 100) if target == "mfe" else close * (1 - value / 100)
+            view.update(prediction=value, implied_price=level, unit="% points")
+            price["levels"] = [{"name": "Expected highest high" if target == "mfe" else "Expected lowest low", "value": level}]
+        actual = realized(frame, positions, target, steps)
+        matured = np.isfinite(actual) & np.isfinite(predictions[:, 0])
+        error = predictions[matured, 0] - actual[matured]
+        track = None
         if matured.sum() >= 2:
-            metrics = {"matured": int(matured.sum()), "rmse": float(np.sqrt(np.mean(error ** 2))), "mae": float(np.mean(np.abs(error))), "correlation": float(np.corrcoef(predicted[matured], actual[matured])[0, 1]) if np.std(predicted[matured]) > 0 and np.std(actual[matured]) > 0 else None}
+            track = {"matured": int(matured.sum()), "rmse": float(np.sqrt(np.mean(error ** 2))), "mae": float(np.mean(np.abs(error)))}
             if target == "log_return":
-                zero = float(np.sqrt(np.mean(actual[matured] ** 2)))
-                metrics.update(zero_rmse=zero, rmse_reduction_pct=100 * (1 - metrics["rmse"] / zero) if zero > 0 else None, direction_accuracy=float(np.mean(np.sign(predicted[matured]) == np.sign(actual[matured]))))
-        view.update(metrics=metrics, unit="log units" if target == "log_return" else "% points",
-                    chart={"times": times, "predicted": np.round(predicted, 6).tolist(), "actual": [None if np.isnan(x) else round(float(x), 6) for x in actual]},
-                    table=[{"origin": t[:16].replace("T", " "), "predicted": p, "actual": None if np.isnan(a) else float(a)} for t, p, a in zip(times[::-1], predicted[::-1], actual[::-1])][:48])
+                track["direction_accuracy"] = float(np.mean(np.sign(predictions[matured, 0]) == np.sign(actual[matured])))
+        view.update(track=track, chart={"times": _iso(times), "predicted": np.round(predictions[:, 0], 6).tolist(), "actual": [None if not np.isfinite(x) else round(float(x), 6) for x in actual]},
+                    table=[{"made_at": t[:16].replace("T", " "), "predicted": float(p), "actual": None if not np.isfinite(a) else float(a)}
+                           for t, p, a in zip(_iso(times)[::-1], predictions[::-1, 0], actual[::-1])][:24])
     else:
-        probabilities = forecasts[value_columns].to_numpy(dtype=float)
-        predicted = np.array(value_columns)[probabilities.argmax(axis=1)]
-        shares = pd.Series(predicted).value_counts(normalize=True).mul(100).round(2)
-        view.update(metrics={"classes": [{"label": CLASS_LABELS.get(c, c), "predicted_share_pct": float(shares.get(c, 0.0)), "mean_probability": float(forecasts[c].mean())} for c in value_columns]},
-                    chart={"times": times, "classes": {CLASS_LABELS.get(c, c): forecasts[c].round(5).tolist() for c in value_columns}},
-                    table=[{"origin": t[:16].replace("T", " "), "predicted": CLASS_LABELS.get(p, p), **{CLASS_LABELS.get(c, c): float(v) for c, v in zip(value_columns, probs)}} for t, p, probs in zip(times[::-1], predicted[::-1], probabilities[::-1])][:48],
-                    class_names=[CLASS_LABELS.get(c, c) for c in value_columns])
+        columns = list(model.columns)
+        latest_probs = predictions[-1]
+        view.update(classes=[{"label": CLASS_LABELS.get(c, c), "probability": float(p)} for c, p in zip(columns, latest_probs)],
+                    predicted_class=CLASS_LABELS.get(columns[int(np.argmax(latest_probs))]),
+                    chart={"times": _iso(times), "classes": {CLASS_LABELS.get(c, c): np.round(predictions[:, i], 5).tolist() for i, c in enumerate(columns)}},
+                    class_names=[CLASS_LABELS.get(c, c) for c in columns],
+                    table=[{"made_at": t[:16].replace("T", " "), "predicted": CLASS_LABELS.get(columns[int(np.nanargmax(p))]), **{CLASS_LABELS.get(c, c): float(v) for c, v in zip(columns, p)}}
+                           for t, p in zip(_iso(times)[::-1], predictions[::-1]) if np.isfinite(p).all()][:24])
+    view["price"] = price
 
     return view
-
-
-def _market(release: Release, coin: str) -> pd.DataFrame:
-
-    market = release.market.loc[:, ["open_time_utc", f"{coin}_open", f"{coin}_high", f"{coin}_low", f"{coin}_close"]]
-
-    return market.rename(columns=lambda c: c.replace(f"{coin}_", "")).sort_values("open_time_utc").reset_index(drop=True)

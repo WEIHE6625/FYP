@@ -48,7 +48,7 @@ class Release:
 
     def trading_config(self, **changes) -> TradingConfig:
 
-        return TradingConfig(**{**self.manifest["trading"], "episode_length": None, **changes})
+        return TradingConfig.from_saved(self.manifest["trading"], **{"episode_length": None, **changes})
 
     def columns(self, strategy: str) -> list[str]:
 

@@ -12,4 +12,4 @@ class CryptoAdapter(Protocol):
 # Describe integration readiness without generating fictitious forecasts.
 def integration_status() -> str:
 
-    return "Awaiting teammate's trained models, preprocessing, RL action mapping, calendar and fee settings. Crypto forecasting and execution are disabled."
+    return "Live crypto paper trading is not connected yet. The trained PPO policies and their candidate forecasting models can be replayed on the September–November 2026 holdout in Crypto prediction and Crypto backtesting."

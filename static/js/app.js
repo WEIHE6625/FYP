@@ -109,13 +109,21 @@ function drawCryptoCharts() {
 
     const forecast = readData("crypto-forecast-data");
     if (forecast) {
-        renderChart("crypto-forecast-price", [{x: forecast.price.times, y: forecast.price.close, type: "scatter", mode: "lines", name: "Close", line: {color: root.dataset.bsTheme === "dark" ? "#d5dbe0" : "#353e48", width: 1.5}}], chartLayout(200, "Price (USDT)"));
+        const dark = root.dataset.bsTheme === "dark";
+        const p = forecast.price;
+        const priceTraces = [{x: p.times, y: p.close, type: "scatter", mode: "lines", name: "Close", line: {color: dark ? "#d5dbe0" : "#353e48", width: 1.5}}];
+        (p.levels || []).forEach(level => priceTraces.push({x: [p.made_at, p.target_time], y: [p.origin_close, level.value], type: "scatter", mode: "lines+markers", name: level.name, line: {color: "#245b78", width: 2, dash: "dash"}, marker: {size: [0, 8]}}));
+        const priceLayout = chartLayout(320, "Price (USDT)");
+        priceLayout.shapes = [{type: "rect", xref: "x", yref: "paper", x0: p.made_at, x1: p.target_time, y0: 0, y1: 1, fillcolor: "#245b78", opacity: 0.08, line: {width: 0}}];
+        renderChart("crypto-forecast-price", priceTraces, priceLayout);
         const x = forecast.chart.times;
         const traces = forecast.regression
-            ? [{x, y: forecast.chart.actual, type: "scatter", mode: "lines", name: "Actual (matured)", line: {color: "#84919b", width: 1.2}},
+            ? [{x, y: forecast.chart.actual, type: "scatter", mode: "lines", name: "Actual (once the horizon has passed)", line: {color: "#84919b", width: 1.2}},
                {x, y: forecast.chart.predicted, type: "scatter", mode: "lines", name: "Predicted", line: {color: "#245b78", width: 1.8}}]
             : Object.entries(forecast.chart.classes).map(([name, y], i) => ({x, y, type: "scatter", mode: "lines", stackgroup: "p", name, line: {width: 0.5, color: ["#34845e", "#a8a6a0", "#b54e4e"][i % 3]}}));
-        renderChart("crypto-forecast-chart", traces, chartLayout(320, forecast.regression ? `Value (${forecast.unit})` : "Probability"));
+        const trackLayout = chartLayout(300, forecast.regression ? `Value (${forecast.unit})` : "Probability");
+        trackLayout.yaxis.tickformat = forecast.unit === "log units" ? ".4f" : ",.2f";
+        renderChart("crypto-forecast-chart", traces, trackLayout);
     }
 }
 
