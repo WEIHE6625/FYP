@@ -1,7 +1,20 @@
+# Python environments, editors and caches
 .venv/
+.venv-*/
+venv/
+env/
 .ipynb_checkpoints/
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.vscode/
+.idea/
+
+# Local tool settings and secrets
+.claude/
+.env
+*.db*
+logs/
 
 # Generated Binance datasets, reports, and temporary downloads
 data/
