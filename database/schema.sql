@@ -134,3 +134,45 @@ CREATE TABLE IF NOT EXISTS job_runs (
     UNIQUE(asset_type,job_name,period_key,attempt)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_active_job ON job_runs(asset_type,job_name,period_key) WHERE status IN ('running','success');
+-- Crypto paper trading: one virtual portfolio per PPO policy (strategy and seed) plus buy and hold (seed -1).
+CREATE TABLE IF NOT EXISTS crypto_policies (
+    policy_id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES accounts(account_id),
+    release_id TEXT NOT NULL,
+    strategy TEXT NOT NULL,
+    seed INTEGER NOT NULL,
+    initial_cash REAL NOT NULL CHECK(initial_cash > 0),
+    started_at TEXT NOT NULL,
+    last_candle TEXT NOT NULL,
+    cash REAL NOT NULL CHECK(cash >= 0),
+    qty_btc REAL NOT NULL CHECK(qty_btc >= 0),
+    qty_eth REAL NOT NULL CHECK(qty_eth >= 0),
+    qty_ada REAL NOT NULL CHECK(qty_ada >= 0),
+    entered INTEGER NOT NULL DEFAULT 0,
+    next_action_json TEXT,
+    UNIQUE(account_id, release_id, strategy, seed)
+);
+CREATE TABLE IF NOT EXISTS crypto_equity (
+    policy_id INTEGER NOT NULL REFERENCES crypto_policies(policy_id),
+    marked_at TEXT NOT NULL,
+    equity REAL NOT NULL CHECK(equity >= 0),
+    cash REAL NOT NULL CHECK(cash >= 0),
+    btc_weight REAL NOT NULL,
+    eth_weight REAL NOT NULL,
+    ada_weight REAL NOT NULL,
+    gap INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(policy_id, marked_at)
+);
+CREATE TABLE IF NOT EXISTS crypto_fills (
+    fill_id INTEGER PRIMARY KEY,
+    policy_id INTEGER NOT NULL REFERENCES crypto_policies(policy_id),
+    filled_at TEXT NOT NULL,
+    coin TEXT NOT NULL CHECK(coin IN ('BTC','ETH','ADA')),
+    side TEXT NOT NULL CHECK(side IN ('buy','sell')),
+    quantity REAL NOT NULL CHECK(quantity > 0),
+    price REAL NOT NULL CHECK(price > 0),
+    notional REAL NOT NULL CHECK(notional > 0),
+    fee REAL NOT NULL CHECK(fee >= 0),
+    friction REAL NOT NULL CHECK(friction >= 0)
+);
+CREATE INDEX IF NOT EXISTS crypto_fills_lookup ON crypto_fills(policy_id, filled_at);

@@ -126,10 +126,11 @@ Keep the terminal open while using the website. Press `Ctrl+C` to stop the serve
 | [Stock portfolio](http://127.0.0.1:5000/stock/portfolio) | Inspect current simulated holdings, allocations and trades |
 | [Stock backtesting](http://127.0.0.1:5000/stock/backtesting) | Run historical portfolio simulations |
 | [Crypto prediction](http://127.0.0.1:5000/crypto/prediction) | Forecast BTC, ETH and ADA for the next hours or days from the latest market data |
+| [Crypto portfolio](http://127.0.0.1:5000/crypto/portfolio) | Follow every PPO strategy paper trading BTC, ETH and ADA hourly from live data |
 | [Crypto backtesting](http://127.0.0.1:5000/crypto/backtesting) | Replay the trained PPO trading policies on the holdout |
 | [Data & model status](http://127.0.0.1:5000/status) | Check market data coverage, active model releases and job history |
 
-Use the theme button in the sidebar to switch between light and dark mode. Crypto prediction runs the trained models on live market data; Crypto backtesting replays the research holdout. Live crypto paper trading is not connected yet, so the Crypto portfolio page only shows the empty paper account.
+Use the theme button in the sidebar to switch between light and dark mode. Crypto prediction and Crypto portfolio run the trained models on live market data; Crypto backtesting replays the research holdout.
 
 > **First demonstration:** Start with historical stock prediction and backtesting. Both use the supplied local data and trained models directly. You do not need to activate a model release, retrieve new data or wait for future trading sessions to obtain historical results.
 
@@ -237,7 +238,7 @@ Try another horizon or rebalancing frequency and run the backtest again to compa
 
 ## 5. Crypto prediction and backtesting
 
-**Crypto prediction** runs the trained forecasting models on the latest completed candles, fetched live. **Crypto backtesting** replays the PPO trading policies on the research holdout, hourly BTC, ETH and ADA from **1 September to 30 November 2026**. Every forecast and every trade comes from the trained models; nothing is generated at random. The models are not retrained and the crypto paper account is never changed.
+**Crypto prediction** runs the trained forecasting models on the latest completed candles, fetched live. **Crypto portfolio** paper trades every PPO strategy hour by hour from the same live data. **Crypto backtesting** replays the PPO trading policies on the research holdout, hourly BTC, ETH and ADA from **1 September to 30 November 2026**. Every forecast and every trade comes from the trained models; nothing is generated at random. The models are not retrained, and backtests never change the paper portfolios.
 
 The current release is `20261201T134615_847369Z__20261201T150241_884321Z`: PPO training run `20261201T134615_847369Z` evaluated by notebook 02 simulation `20261201T150241_884321Z`. When the app loads it, the replay is checked against notebook 02 and the backtest page reports the largest difference (below 0.001 USDT).
 
@@ -291,6 +292,35 @@ Three combinations use the next-best model because the top model's saved weights
 Some models give almost the same value at every candle, for example BTC log return 1h, 6h and 12h (PatchTST) and ETH log return 7d (XGBoost). These are the models' real outputs.
 
 The app runs PatchTST in NumPy, so it does not need PyTorch. When the release is exported, every model is checked against the research notebooks' forecasts on the holdout. XGBoost and the log-return PatchTST models match within 1e-6. The other PatchTST models are within 1e-3, the float32 rounding of the original PyTorch run.
+
+### Crypto portfolio (paper trading)
+
+Open **Crypto portfolio**. Every PPO policy of the release trades its own virtual 10,000 USDT portfolio: the five strategies (B2, M1, M2, M4, M5), each with its three trained seeds, plus equal-weight buy and hold (B1) as the benchmark. That makes 16 portfolios, all started at the same hour.
+
+Every hour, each policy:
+
+1. sees the candle that has just closed, the forecasts of its candidate models (as on Crypto prediction) and its own cash and coins;
+2. decides, for each coin, what share of the coin to sell or of the cash to buy with;
+3. fills at the next hourly open.
+
+Costs and rules are the same as in the backtest: 0.10% fee, 0.02% spread and slippage, no order below 10 USDT, and no buy that lifts one coin above 50% of the portfolio.
+
+**When it runs.** Nothing needs to run every hour. Opening the page, or running the command below, catches every portfolio up to the latest closed hour. Missed hours are processed in order, each using only the candles that had closed by then, so the result is the same as running on time. The first run starts the portfolios at the latest closed hour. Catching up is limited to the live data window, about four weeks; hours older than that are skipped with no trades, and the portfolios continue from there.
+
+```powershell
+python -m scripts.update_crypto
+```
+
+**What the page shows.**
+
+| Section | Contents |
+| --- | --- |
+| Selected strategy | Mean value, return and drawdown over its seeds, against buy and hold. The default is the best strategy by mean return so far; before anything has traded, it is the best on the research holdout (M1) |
+| All strategies | Value, return, spread across seeds, maximum drawdown, share invested, fills and fees, with the mean equity and drawdown charts |
+| Seeds | Each seed's value, cash and coin weights and quantities, and its next action, which fills at the next hourly open |
+| Seed detail | Equity and allocation over time, and the latest 50 fills of the strategy |
+
+Market data is fetched live and kept in memory. Only the portfolios are saved, in the SQLite database: each policy's cash and coins, hourly equity and fills, in the `crypto_policies`, `crypto_equity` and `crypto_fills` tables. A new release starts a new set of portfolios; the old ones stay in the database.
 
 ### Crypto backtesting
 
@@ -430,6 +460,7 @@ On an eligible month-end, open **Stock portfolio** to inspect the new target all
 | --- | --- |
 | After each completed US trading session | `python -m scripts.update_data` |
 | After the final completed session of each month, following the data update | `python -m scripts.rebalance_portfolios` |
+| Any time; hourly keeps the crypto portfolios current, but missed hours are caught up | `python -m scripts.update_crypto` |
 | Whenever you want to view results | `python app.py` |
 
 The commands can run while the website is closed. Successful jobs are not repeated for the same session or monthly period; failed jobs can be retried. No background scheduler is installed by starting Flask. Run these commands manually unless you have separately configured a scheduler.
@@ -449,6 +480,7 @@ Monthly candidate retraining is not part of normal use yet. `python -m scripts.r
 | `python -m scripts.import_models models/stock/releases/original` | Activate the verified original models |
 | `python -m scripts.update_data` | Refresh data, forecasts and valuations |
 | `python -m scripts.rebalance_portfolios` | Plan the month-end paper allocation |
+| `python -m scripts.update_crypto` | Catch the crypto paper portfolios up to the latest closed hour |
 | `python -m scripts.retrain_models` | Restricted candidate-training command; not for routine use |
 | `python -m scripts.crypto_dashboard_forecasts <notebook folder> <simulation folder>` | Export the best model for every coin, target and horizon for live forecasts, checked against the notebooks (research environment) |
 | `python -m scripts.export_crypto_bundle <simulation folder>` | Package a crypto training run and its notebook 02 simulation as a release (research environment) |
@@ -473,6 +505,7 @@ Monthly candidate retraining is not part of normal use yet. `python -m scripts.r
 | Portfolio has no holdings | Check the allocation status and run a successful update after the planned execution session closes |
 | Job fails | Read the terminal traceback, the status page and `logs/jobs.log`; fix the error before retrying |
 | Crypto prediction says it could not reach Binance or Coin Metrics | Check the internet connection and try again; Binance futures may be blocked in some regions |
+| Crypto portfolio says it could not update to the latest hour | The live data could not be fetched; the page shows the portfolios as last saved. Retry later; missed hours are caught up |
 | Crypto pages say no release was found | Extract the crypto release into `models\crypto\releases\<release_id>\`, with `manifest.json` directly inside it |
 | `Crypto release file changed after export` | A file inside the release was edited or damaged; extract the release ZIP again |
 | `older stop-loss / take-profit rules` | The release comes from a run trained before the rules were simplified; export a newer run |

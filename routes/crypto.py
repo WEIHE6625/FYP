@@ -1,11 +1,9 @@
 from flask import Blueprint, render_template, request
 import pandas as pd
 
-from database.connection import transaction
 from services.crypto.backtest import LABELS, policy_detail, run_backtest
 from services.crypto.bundle import load_release
 from services.crypto.forecasts import TARGETS, forecast_options, forecast_view
-from services.crypto.integration import integration_status
 
 routes = Blueprint("crypto", __name__, url_prefix="/crypto")
 RELEASE_ERRORS = (ValueError, OSError, KeyError, RuntimeError)
@@ -60,11 +58,26 @@ def backtesting() -> str:
     return render_template("crypto_backtesting.html", release=release.manifest if release else None, settings=settings, result=result, detail=detail, labels=LABELS, view_strategy=view_strategy, view_seed=view_seed, error=error)
 
 
-# Display the separate crypto paper account and integration status.
+# Crypto paper trading: catch the PPO portfolios up to the latest closed hour, then show them.
 @routes.get("/portfolio")
 def portfolio() -> str:
 
-    with transaction() as connection:
-        account = connection.execute("SELECT * FROM accounts WHERE asset_type='crypto' AND trading_mode='paper'").fetchone()
+    from filelock import Timeout
 
-    return render_template("crypto_portfolio.html", status=integration_status(), account=account)
+    from scripts.jobs import run_job
+    from services.crypto.paper import overview, update
+
+    notice, view = None, None
+    period = (pd.Timestamp.now(tz="UTC").floor("h") - pd.Timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        run_job("update_crypto", period, update, asset_type="crypto", lock_timeout=60)
+    except Timeout:
+        notice = "Another update is running; showing the portfolios as last saved."
+    except (*RELEASE_ERRORS, OSError) as exception:
+        notice = f"Could not update to the latest hour ({exception}); showing the portfolios as last saved."
+    try:
+        view = overview(request.args.get("strategy"), request.args.get("seed", type=int))
+    except RELEASE_ERRORS as exception:
+        notice = str(exception)
+
+    return render_template("crypto_portfolio.html", view=view, notice=notice, labels=LABELS)

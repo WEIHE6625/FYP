@@ -27,7 +27,18 @@ def dashboard() -> str:
 
         jobs = connection.execute("SELECT * FROM job_runs ORDER BY job_run_id DESC LIMIT 5").fetchall()
 
-    return render_template("dashboard.html", stock=next(account for account in accounts if account["asset_type"] == "stock"), crypto=next(account for account in accounts if account["asset_type"] == "crypto"), jobs=jobs)
+    crypto = next(account for account in accounts if account["asset_type"] == "crypto")
+    try:  # Crypto paper trading keeps one portfolio per PPO policy; show the default (best) strategy, read from the database only.
+        from services.crypto.paper import overview
+
+        view = overview()
+        if view["started"]:
+            best = next(row for row in view["summary"] if row["strategy"] == view["best"])
+            crypto.update(equity=best["equity"], model=f"{best['strategy']} {best['label']} · {best['return_pct']:+.2f}% since {view['started_at'][:10]}")
+    except (ValueError, OSError, KeyError):
+        pass
+
+    return render_template("dashboard.html", stock=next(account for account in accounts if account["asset_type"] == "stock"), crypto=crypto, jobs=jobs)
 
 
 # Show stored data coverage and registered model releases.

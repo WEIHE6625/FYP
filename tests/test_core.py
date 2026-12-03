@@ -25,7 +25,7 @@ def test_database(database):
     initialize(database)
     with transaction(database) as connection:
         assert connection.execute("SELECT COUNT(*) FROM accounts").fetchone()[0] == 2
-        assert connection.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == 9
+        assert connection.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == 12
         assert PaperBroker(connection).ledger(1) == (10000, {})
         assert PaperBroker(connection).ledger(2) == (10000, {})
         assert connection.execute("PRAGMA foreign_keys").fetchone()[0] == 1

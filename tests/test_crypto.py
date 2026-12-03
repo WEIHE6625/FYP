@@ -242,6 +242,44 @@ def test_live_external_alignment(monkeypatch):
     assert np.isnan(frame.loc[pd.Timestamp("2026-11-17 22:00", tz="UTC"), "deriv_funding_rate"])  # Not yet available at 23:00.
 
 
+# Catching up in several runs gives exactly the same portfolios as one continuous replay of the same hours.
+def test_paper_trading_catch_up_matches_one_replay(release, monkeypatch):
+
+    from dataclasses import replace
+
+    from database.connection import initialize
+    from services.crypto import paper
+
+    initialize()
+    frame = pd.read_csv(release / "frame.csv.gz")
+    frame["open_time_utc"] = pd.to_datetime(frame.open_time_utc, utc=True)
+    monkeypatch.setattr(paper, "policy_frame", lambda rel, since, now=None: frame.loc[frame.open_time_utc.ge(since) & frame.open_time_utc.lt(now.floor("h"))].reset_index(drop=True))
+    start = frame.open_time_utc.iloc[10]
+    paper.update(start + pd.Timedelta(hours=1))  # Portfolios start at the candle opened at `start`, the last closed one.
+    paper.update(start + pd.Timedelta(hours=1, minutes=30))  # Nothing new: no change.
+    paper.update(start + pd.Timedelta(hours=40))
+    paper.update(frame.open_time_utc.iloc[-1] + pd.Timedelta(hours=1, minutes=5))
+    view = paper.overview()
+    assert view["started_at"] == f"{start + pd.Timedelta(hours=1):%Y-%m-%dT%H:%M:%SZ}"
+
+    rel = bundle.load_release()
+    window = lambda f: f.loc[f.open_time_utc.ge(start)].reset_index(drop=True)
+    config_ = rel.trading_config(initial_capital=config.INITIAL_BALANCE)
+    expected = {("B1", -1): backtest.simulate(window(rel.frame), [], config_, None)[0].equity.iloc[-1]}
+    for strategy in rel.strategies:
+        for seed in rel.seeds:
+            expected[strategy, seed] = backtest.simulate(window(rel.scale(strategy)), rel.columns(strategy), config_, rel.policy(strategy, seed))[0].equity.iloc[-1]
+    from database.connection import transaction
+    with transaction() as connection:
+        saved = {(r["strategy"], r["seed"]): r for r in connection.execute("SELECT * FROM crypto_policies")}
+        for key, row in saved.items():
+            last = connection.execute("SELECT equity,marked_at FROM crypto_equity WHERE policy_id=? ORDER BY marked_at DESC LIMIT 1", (row["policy_id"],)).fetchone()
+            assert math.isclose(last["equity"], expected[key], rel_tol=1e-9), key
+            assert last["marked_at"] == f"{frame.open_time_utc.iloc[-1] + pd.Timedelta(hours=1):%Y-%m-%dT%H:%M:%SZ}"
+        fills = connection.execute("SELECT COUNT(*) FROM crypto_fills").fetchone()[0]
+    assert fills > 0 and view["strategy"] in rel.strategies and {row["strategy"] for row in view["summary"]} == {"B1", *rel.strategies}
+
+
 def test_release_checksum_is_enforced(release):
 
     with (release / "market.csv.gz").open("ab") as stream:
@@ -259,5 +297,7 @@ def test_crypto_pages_render(release):
     client = create_app().test_client()
     page = client.get("/crypto/backtesting?run=1&strategy=M1&seed=1")
     assert page.status_code == 200 and b"Strategy comparison" in page.data and b"crypto-detail-data" in page.data
+    page = client.get("/crypto/portfolio")  # No network in tests: the update fails and the page says so.
+    assert page.status_code == 200 and b"Crypto portfolio" in page.data
     page = client.get("/crypto/prediction?coin=ADA&target=mfe&horizon=30d")  # Unavailable choices fall back to what exists.
     assert page.status_code == 200 and b"Recent forecasts of this model" in page.data and b"next 3h" in page.data

@@ -92,16 +92,15 @@ function drawCryptoCharts() {
         const x = backtest.times;
         renderChart("crypto-equity-chart", backtest.series.map(s => ({x, y: s.equity, type: "scatter", mode: "lines", name: `${s.strategy} ${s.label}`, line: {color: STRATEGY_COLORS[s.strategy], width: s.strategy === "B1" ? 2.5 : 1.8, dash: s.strategy === "B1" ? "dash" : "solid"}})), chartLayout(380, "Mean equity (USDT)"));
         renderChart("crypto-drawdown-chart", backtest.series.map(s => ({x, y: s.drawdown, type: "scatter", mode: "lines", name: s.strategy, showlegend: false, line: {color: STRATEGY_COLORS[s.strategy], width: 1.2}})), chartLayout(200, "Drawdown (%)"));
-        renderChart("crypto-price-chart", Object.entries(backtest.prices).map(([coin, y]) => ({x, y, type: "scatter", mode: "lines", name: coin, line: {color: COIN_COLORS[coin], width: 1.5}})), chartLayout(200, "Price index (start = 100)"));
+        if (backtest.prices) renderChart("crypto-price-chart", Object.entries(backtest.prices).map(([coin, y]) => ({x, y, type: "scatter", mode: "lines", name: coin, line: {color: COIN_COLORS[coin], width: 1.5}})), chartLayout(200, "Price index (start = 100)"));
     }
 
     const detail = readData("crypto-detail-data");
     if (detail) {
         const x = detail.times;
-        renderChart("crypto-detail-equity", [
-            {x, y: detail.net, type: "scatter", mode: "lines", name: "Net of costs", line: {color: "#245b78", width: 2}},
-            {x, y: detail.gross, type: "scatter", mode: "lines", name: "Same actions, no costs", line: {color: "#84919b", width: 1.5, dash: "dot"}}
-        ], chartLayout(220, "Equity (USDT)"));
+        const equityTraces = [{x, y: detail.net, type: "scatter", mode: "lines", name: "Net of costs", line: {color: "#245b78", width: 2}}];
+        if (detail.gross) equityTraces.push({x, y: detail.gross, type: "scatter", mode: "lines", name: "Same actions, no costs", line: {color: "#84919b", width: 1.5, dash: "dot"}});
+        renderChart("crypto-detail-equity", equityTraces, chartLayout(220, "Equity (USDT)"));
         const layout = chartLayout(300, "Share of equity (%)");
         layout.yaxis.range = [0, 100];
         renderChart("crypto-detail-weights", Object.entries(detail.weights).map(([name, y]) => ({x, y, type: "scatter", mode: "lines", stackgroup: "weights", name: name === "cash" ? "Cash" : name, line: {width: 0.5, color: COIN_COLORS[name]}})), layout);
