@@ -134,6 +134,27 @@ CREATE TABLE IF NOT EXISTS job_runs (
     UNIQUE(asset_type,job_name,period_key,attempt)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_active_job ON job_runs(asset_type,job_name,period_key) WHERE status IN ('running','success');
+
+-- External virtual funding and archived simulation records.
+CREATE TABLE IF NOT EXISTS cash_flows (
+    flow_id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES accounts(account_id),
+    amount REAL NOT NULL CHECK(amount != 0),
+    created_at TEXT NOT NULL,
+    effective_session TEXT NOT NULL,
+    CHECK(length(effective_session) = 10)
+);
+CREATE INDEX IF NOT EXISTS cash_flow_lookup ON cash_flows(account_id, effective_session);
+CREATE TABLE IF NOT EXISTS portfolio_archives (
+    archive_id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES accounts(account_id),
+    archived_at TEXT NOT NULL,
+    snapshot_json TEXT NOT NULL
+);
+
+-- Crypto integration tables are defined in migrations/001_crypto_integration.sql.
+-- initialize() applies both this schema and the additive migrations.
+
 -- Crypto paper trading: one virtual portfolio per PPO policy (strategy and seed) plus buy and hold (seed -1).
 CREATE TABLE IF NOT EXISTS crypto_policies (
     policy_id INTEGER PRIMARY KEY,
@@ -163,7 +184,7 @@ CREATE TABLE IF NOT EXISTS crypto_equity (
     gap INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(policy_id, marked_at)
 );
-CREATE TABLE IF NOT EXISTS crypto_fills (
+CREATE TABLE IF NOT EXISTS crypto_policy_fills (
     fill_id INTEGER PRIMARY KEY,
     policy_id INTEGER NOT NULL REFERENCES crypto_policies(policy_id),
     filled_at TEXT NOT NULL,
@@ -175,4 +196,4 @@ CREATE TABLE IF NOT EXISTS crypto_fills (
     fee REAL NOT NULL CHECK(fee >= 0),
     friction REAL NOT NULL CHECK(friction >= 0)
 );
-CREATE INDEX IF NOT EXISTS crypto_fills_lookup ON crypto_fills(policy_id, filled_at);
+CREATE INDEX IF NOT EXISTS crypto_fills_lookup ON crypto_policy_fills(policy_id, filled_at);

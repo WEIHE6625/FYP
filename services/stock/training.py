@@ -10,7 +10,7 @@ import xgboost as xgb
 import config
 from database.connection import utc_now
 from services.stock.panel import build_rows
-from services.stock.prediction import inspect_release, load_settings
+from services.stock.prediction import inspect_release, load_settings, predict_latest
 
 
 # Construct supervised samples only when the target is already observed.
@@ -34,10 +34,8 @@ def training_samples(panel: dict, window: int, horizon: int, selected_features: 
 # Fit six candidates and compare with the incumbent on a chronological holdout.
 def train_candidate(connection: sqlite3.Connection, panel: dict) -> Path:
 
-    if not config.MAX_VALIDATION_RMSE_RATIO:
-        raise RuntimeError("Set an approved MAX_VALIDATION_RMSE_RATIO before candidate training.")
-
-    threshold = float(config.MAX_VALIDATION_RMSE_RATIO)
+    # Default to no deterioration in RMSE at any horizon; approval remains manual.
+    threshold = float(config.MAX_VALIDATION_RMSE_RATIO or "1.0")
     if not np.isfinite(threshold) or threshold <= 0:
         raise ValueError("Invalid validation RMSE ratio threshold.")
     active = connection.execute("SELECT * FROM model_versions WHERE asset_type='stock' AND status='active' ORDER BY horizon").fetchall()
@@ -45,6 +43,10 @@ def train_candidate(connection: sqlite3.Connection, panel: dict) -> Path:
         raise RuntimeError("Import the original complete release before retraining.")
 
     cutoff_index = len(panel["dates"]) - 1
+    for row in active:
+        holdout_start = cutoff_index - row["horizon"] - 20
+        if holdout_start < 0 or row["training_cutoff"][:10] >= str(panel["dates"][holdout_start])[:10]:
+            raise RuntimeError(f"Not enough independently matured observations for {row['horizon']}d. Keep the active release; try again when more labels mature.")
     cutoff = str(panel["dates"][-1])[:10]
     release_id = f"{cutoff}-{uuid.uuid4().hex[:10]}"
     folder = config.STOCK_MODELS / "releases" / release_id
@@ -72,11 +74,14 @@ def train_candidate(connection: sqlite3.Connection, panel: dict) -> Path:
         incumbent = xgb.Booster()
         incumbent.load_model(row["artifact_path"])
         validation = xgb.DMatrix(matrices[validation_mask])
-        candidate_rmse = float(np.sqrt(np.mean((candidate.predict(validation) - targets[validation_mask]) ** 2)))
-        incumbent_rmse = float(np.sqrt(np.mean((incumbent.predict(validation) - targets[validation_mask]) ** 2)))
-
-        if not np.isfinite(candidate_rmse) or not np.isfinite(incumbent_rmse) or candidate_rmse > threshold * incumbent_rmse:
-            raise RuntimeError(f"Candidate {horizon}d failed validation. Active bundle remains unchanged.")
+        actual = targets[validation_mask]
+        candidate_predictions = candidate.predict(validation)
+        incumbent_predictions = incumbent.predict(validation)
+        candidate_metrics = evaluation_metrics(actual, candidate_predictions)
+        incumbent_metrics = evaluation_metrics(actual, incumbent_predictions)
+        candidate_rmse = candidate_metrics["rmse"]
+        incumbent_rmse = incumbent_metrics["rmse"]
+        passed = candidate_rmse <= threshold * incumbent_rmse
 
         final_model = xgb.train(parameters, xgb.DMatrix(matrices, label=targets), num_boost_round=rounds)
         artifact = folder / f"return_{horizon}d/model.json"
@@ -84,9 +89,71 @@ def train_candidate(connection: sqlite3.Connection, panel: dict) -> Path:
         settings_path = artifact.parent / "settings.json"
         final_model.save_model(str(artifact))
         settings_path.write_text(json.dumps(settings, indent=2))
-        manifest["models"].append({"horizon": horizon, "artifact": str(artifact.relative_to(folder)), "settings": str(settings_path.relative_to(folder)), "artifact_sha256": hashlib.sha256(artifact.read_bytes()).hexdigest(), "settings_sha256": hashlib.sha256(settings_path.read_bytes()).hexdigest(), "metrics": {"validation_rmse": candidate_rmse, "incumbent_rmse": incumbent_rmse}})
+        manifest["models"].append({"horizon": horizon, "artifact": str(artifact.relative_to(folder)), "settings": str(settings_path.relative_to(folder)), "artifact_sha256": hashlib.sha256(artifact.read_bytes()).hexdigest(), "settings_sha256": hashlib.sha256(settings_path.read_bytes()).hexdigest(), "metrics": {"validation_rmse": candidate_rmse, "incumbent_rmse": incumbent_rmse,
+            "candidate_mae": candidate_metrics["mae"], "active_mae": incumbent_metrics["mae"],
+            "candidate_da": candidate_metrics["da"], "active_da": incumbent_metrics["da"],
+            "holdout_start": str(panel["dates"][holdout_start])[:10],
+            "holdout_end": str(panel["dates"][cutoff_index - horizon])[:10],
+            "sample_count": int(len(actual)), "passed": bool(passed), "threshold": threshold,
+            "incumbent_release": row["release_id"]}})
 
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=2))
-    inspect_release(folder)
+    verified, entries = inspect_release(folder)
+    for entry in entries:
+        connection.execute("""
+            INSERT INTO model_versions(asset_type,model_name,role,horizon,horizon_unit,release_id,artifact_path,settings_path,training_cutoff,trained_at,status,metrics_json)
+            VALUES ('stock','XGBoost','forecaster',?,'trading_days',?,?,?,?,?,'candidate',?)
+        """, (entry["horizon"], release_id, str((folder / entry["artifact"]).resolve()),
+              str((folder / entry["settings"]).resolve()), cutoff, verified["trained_at"], json.dumps(entry["metrics"])))
 
     return folder
+
+
+# Evaluate both development fits on exactly the same mature holdout.
+def evaluation_metrics(actual: np.ndarray, predicted: np.ndarray) -> dict:
+
+    if not np.isfinite(actual).all() or not np.isfinite(predicted).all():
+        raise ValueError("Nonfinite validation targets or predictions.")
+
+    error = predicted - actual
+    nonzero = actual != 0
+    return {"rmse": float(np.sqrt(np.mean(error ** 2))), "mae": float(np.mean(np.abs(error))),
+            "da": float(np.mean(np.sign(actual[nonzero]) == np.sign(predicted[nonzero])) * 100) if nonzero.any() else None}
+
+
+# Approve a complete candidate only if the reviewed incumbent is still active.
+def review_candidate(connection: sqlite3.Connection, release_id: str, approve: bool, panel: dict | None = None) -> None:
+
+    rows = connection.execute("""
+        SELECT * FROM model_versions WHERE asset_type='stock' AND release_id=? AND status='candidate' ORDER BY horizon
+    """, (release_id,)).fetchall()
+    if [row["horizon"] for row in rows] != config.HORIZONS:
+        raise ValueError("No complete pending candidate with that release ID.")
+
+    if not approve:
+        connection.execute("UPDATE model_versions SET status='failed',message='Rejected during review' WHERE asset_type='stock' AND release_id=? AND status='candidate'", (release_id,))
+        return
+
+    folder = Path(rows[0]["artifact_path"]).parent.parent
+    manifest, entries = inspect_release(folder)
+    active = connection.execute("SELECT DISTINCT release_id FROM model_versions WHERE asset_type='stock' AND status='active'").fetchall()
+    if len(active) != 1 or manifest["release_id"] != release_id:
+        raise ValueError("Candidate release or incumbent is inconsistent.")
+
+    threshold = float(config.MAX_VALIDATION_RMSE_RATIO or "1.0")
+    if not np.isfinite(threshold) or threshold <= 0:
+        raise ValueError("Invalid validation RMSE ratio threshold.")
+
+    for row, entry in zip(rows, sorted(entries, key=lambda item: item["horizon"])):
+        metrics = json.loads(row["metrics_json"])
+        if metrics != entry["metrics"] or metrics["incumbent_release"] != active[0][0] or not metrics["passed"] or metrics["validation_rmse"] > threshold * metrics["incumbent_rmse"]:
+            raise ValueError("Candidate did not pass the configured gate against the current active release.")
+        if Path(row["artifact_path"]).resolve() != (folder / entry["artifact"]).resolve() or Path(row["settings_path"]).resolve() != (folder / entry["settings"]).resolve():
+            raise ValueError("Candidate artifact registration is inconsistent.")
+
+    if panel is None:
+        raise ValueError("A current feature panel is required for approval.")
+
+    connection.execute("UPDATE model_versions SET status='retired' WHERE asset_type='stock' AND status='active'")
+    connection.execute("UPDATE model_versions SET status='active' WHERE asset_type='stock' AND release_id=? AND status='candidate'", (release_id,))
+    predict_latest(connection, panel)

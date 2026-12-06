@@ -49,8 +49,17 @@ def transaction(path: Path | None = None, write: bool = False) -> Iterator[sqlit
 # Create the schema and the two independent paper accounts.
 def initialize(path: Path | None = None) -> None:
 
-    with transaction(path) as connection:
+    with transaction(path, write=True) as connection:
+        # Older PPO databases use crypto_fills for policy IDs. Move that table
+        # before the imported-record migration creates its run-ID table.
+        fill_columns = {column["name"] for column in connection.execute("PRAGMA table_info(crypto_fills)")}
+        if "policy_id" in fill_columns:
+            connection.execute("ALTER TABLE crypto_fills RENAME TO crypto_policy_fills")
+
         connection.executescript((Path(__file__).parent / "schema.sql").read_text())
+
+        for migration in sorted((Path(__file__).parent / "migrations").glob("*.sql")):
+            connection.executescript(migration.read_text(encoding="utf-8"))
 
         for asset_type, strategy, fee_rate in [("stock", "max_sharpe", config.STOCK_FEE_RATE), ("crypto", "RL", config.CRYPTO_FEE_RATE)]:
             connection.execute("""

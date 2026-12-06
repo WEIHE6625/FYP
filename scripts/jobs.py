@@ -1,5 +1,6 @@
 from collections.abc import Callable
 import logging
+import uuid
 
 from filelock import FileLock
 
@@ -8,11 +9,17 @@ from database.connection import initialize, transaction, utc_now
 
 
 # Run each scheduled operation once, recording failures and allowing safe retries.
-def run_job(name: str, period: str, operation: Callable[[], None], asset_type: str = "stock", lock_timeout: float = 0) -> bool:
+def run_job(name: str, period: str, operation: Callable[[], None], asset_type: str = "stock", lock_timeout: float = 0, *, repeat: bool = False) -> bool:
+
+    if asset_type not in ("stock", "crypto"):
+        raise ValueError("Unsupported job asset type.")
+
+    if repeat:
+        period = f"{period}:{uuid.uuid4().hex[:12]}"
 
     log_directory = config.ROOT / "logs"
     log_directory.mkdir(exist_ok=True)
-    logging.basicConfig(filename=log_directory / "jobs.log", level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.basicConfig(filename=log_directory / ("jobs.log" if asset_type == "stock" else "crypto_jobs.log"), level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     initialize()
 
     with FileLock(str(log_directory / f"{asset_type}_jobs.lock"), timeout=lock_timeout):

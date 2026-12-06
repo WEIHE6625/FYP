@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Crypto prices | Investment Lab{% endblock %}
+{% block content %}
+    <h1>Crypto prices</h1>
+    <p class="subtitle">Binance spot market · Completed candles · UTC</p>
+    <form class="filters panel" method="get">
+        <label>
+            Cryptocurrency
+            <select name="symbol" data-submit-on-change>
+                {% for item in symbols %}
+                    <option {{ 'selected' if item == symbol }}>{{ item }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>
+            Interval
+            <select name="interval" data-submit-on-change>
+                <option value="1h" {{ 'selected' if interval == '1h' }}>Hourly</option>
+                <option value="1d" {{ 'selected' if interval == '1d' }}>Daily</option>
+            </select>
+        </label>
+        <button type="submit">View prices</button>
+    </form>
+    {% if chart %}
+        <section class="panel">
+            <div class="section-heading">
+                <h2>{{ symbol }} · {{ interval }} market price</h2>
+                <span class="small muted">Last completed candle: {{ chart.last_close_at }}</span>
+            </div>
+            <div class="section-heading">
+                <h2>Price history</h2>
+                <div class="chart-switch">
+                    <button class="secondary active" type="button" id="line-chart-button" aria-pressed="true">Line</button>
+                    <button class="secondary" type="button" id="candle-chart-button" aria-pressed="false">Candlestick</button>
+                    <button class="secondary reset-chart" type="button" data-reset-chart="price" hidden>Reset view</button>
+                </div>
+            </div>
+            <p class="small muted">Scroll to zoom · Drag or Shift + scroll to pan when zoomed in</p>
+            <div id="price-chart" class="chart" aria-label="Observed cryptocurrency prices"></div>
+            <script type="application/json" id="market-price-data">{{ chart|tojson }}</script>
+            <p class="small muted">Latest 2,000 saved candles at most. Prices are in USDT, not live quotes.</p>
+        </section>
+    {% else %}
+        <section class="panel">
+            <h2>No stored candles</h2>
+            <p class="empty">{{ status }}</p>
+        </section>
+    {% endif %}
+{% endblock %}

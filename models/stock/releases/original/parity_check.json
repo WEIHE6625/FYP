@@ -1,0 +1,41 @@
+{
+  "passed": true,
+  "manifest_sha256": "67132b16899eb6a3fd349cde477b7187c7e65d4089e2d0731050ede6da11eba8",
+  "panel_sha256": "47e42df66436ddd7d74a5215e8eef73c7ddba8c296463e4801009eb729f47ee9",
+  "sample_origin_indices": [
+    371,
+    1000,
+    1500,
+    2000,
+    2500,
+    2513
+  ],
+  "results": {
+    "1": {
+      "matrix_exact": true,
+      "max_prediction_difference": 0.0
+    },
+    "5": {
+      "matrix_exact": true,
+      "max_prediction_difference": 0.0
+    },
+    "21": {
+      "matrix_exact": true,
+      "max_prediction_difference": 0.0
+    },
+    "63": {
+      "matrix_exact": true,
+      "max_prediction_difference": 0.0
+    },
+    "126": {
+      "matrix_exact": true,
+      "max_prediction_difference": 0.0
+    },
+    "252": {
+      "matrix_exact": true,
+      "max_prediction_difference": 0.0
+    }
+  },
+  "method": "Compared with reference outputs generated using the original Panel.xgb_matrix and XGBRegressor.",
+  "xgboost_version": "3.2.0"
+}

@@ -1,22 +1,90 @@
 {% extends "base.html" %}
 {% block title %}Dashboard | Investment Lab{% endblock %}
 {% block content %}
-<h1>Investment overview</h1>
-<p class="subtitle">Stock forecasting, portfolio management and historical analysis</p>
-<section class="panel">
-    <div class="section-heading"><h2>Stock paper account</h2><span class="small muted">{{ 'Valued ' ~ stock.valuation if stock.valuation else 'Not yet valued' }}</span></div>
-    <div class="stat-grid four">
-        <div><span>Portfolio value</span><strong>{{ '${:,.2f}'.format(stock.equity) if stock.equity is not none else '—' }}</strong></div>
-        <div><span>Available cash</span><strong>${{ '{:,.2f}'.format(stock.cash) }}</strong></div>
-        <div><span>Cumulative return</span><strong>{{ '%+.2f%%'|format(stock.return_pct) if stock.return_pct is not none else '—' }}</strong></div>
-        <div><span>Sharpe ratio</span><strong>{{ '%.2f'|format(stock.metrics.sharpe) if stock.metrics.sharpe is not none else '—' }}</strong></div>
+    <h1>Investment overview</h1>
+    <p class="subtitle">Stock and cryptocurrency forecasting, portfolio management and historical analysis</p>
+    <section class="panel">
+        <div class="section-heading">
+            <h2>Stock paper account</h2>
+            <span class="small muted">{{ 'Valued ' ~ stock.valuation if stock.valuation else 'Not yet valued' }}</span>
+        </div>
+        <div class="stat-grid four">
+            <div>
+                <span>Portfolio value</span>
+                <strong>{{ '${:,.2f}'.format(stock.equity) if stock.equity is not none else '—' }}</strong>
+            </div>
+            <div>
+                <span>Available cash</span>
+                <strong>${{ '{:,.2f}'.format(stock.cash) }}</strong>
+            </div>
+            <div>
+                <span>Cumulative return</span>
+                <strong>{{ '%+.2f%%'|format(stock.return_pct) if stock.return_pct is not none else '—' }}</strong>
+            </div>
+            <div>
+                <span>Sharpe ratio</span>
+                <strong>{{ '%.2f'|format(stock.metrics.sharpe) if stock.metrics.sharpe is not none else '—' }}</strong>
+            </div>
+        </div>
+        <div class="summary-line">
+            <span>Model cutoff: {{ stock.model or 'Not connected' }}</span>
+            <span>Pending execution: {{ stock.next_rebalance or 'None' }} · Next automatic decision: {{ state.next_auto if state.automatic else 'Disabled' }}</span>
+        </div>
+        <form class="action-links" method="post" action="{{ url_for('actions.start_job', action='update') }}">
+            <input type="hidden" name="form_token" value="{{ form_token }}">
+            <button type="submit" {{ 'disabled' if stock_running else '' }}>Update market data</button>
+        </form>
+    </section>
+    <div class="dashboard-grid">
+        <section class="panel">
+            <h2>Paper account performance</h2>
+            {% if stock.chart %}
+                <div id="equity-chart" class="chart"></div>
+                <script type="application/json" id="equity-data">{{ stock.chart|tojson }}</script>
+            {% else %}
+                <p class="empty">Performance is recorded as completed market sessions are processed.</p>
+                <p class="small muted">To see historical strategy results immediately, use stock backtesting.</p>
+            {% endif %}
+        </section>
+        <section class="panel">
+            <h2>Historical research</h2>
+            <p>Compare predicted and actual returns on past dates, or simulate an investment strategy using historical market prices.</p>
+            <div class="action-links">
+                <a class="button" href="{{ url_for('stock.backtesting') }}">Run backtest</a>
+                <a class="secondary button" href="{{ url_for('stock.prediction') }}">View forecasts</a>
+            </div>
+            <p class="small muted">Historical results do not change your current paper balance.</p>
+        </section>
     </div>
-    <div class="summary-line"><span>Model cutoff: {{ stock.model or 'Not connected' }}</span><span>Planned rebalance: {{ stock.next_rebalance or 'Not scheduled' }}</span><a href="{{ url_for('stock.portfolio') }}">View portfolio</a></div>
-</section>
-<div class="dashboard-grid">
-    <section class="panel"><h2>Paper account performance</h2>{% if stock.chart %}<div id="equity-chart" class="chart"></div><script type="application/json" id="equity-data">{{ stock.chart|tojson }}</script>{% else %}<p class="empty">Performance is recorded as completed market sessions are processed.</p><p class="small muted">To see historical strategy results immediately, use stock backtesting.</p>{% endif %}</section>
-    <section class="panel"><h2>Historical research</h2><p>Compare predicted and actual returns on past dates, or simulate an investment strategy using historical market prices.</p><div class="action-links"><a class="button" href="{{ url_for('stock.backtesting') }}">Run backtest</a><a class="secondary button" href="{{ url_for('stock.prediction') }}">View forecasts</a></div><p class="small muted">Historical results do not change your current paper balance.</p></section>
-</div>
-<section class="panel"><div class="section-heading"><h2>Crypto paper account</h2><a href="{{ url_for('crypto.portfolio') }}">View portfolio</a></div><div class="stat-grid two"><div><span>Portfolio value</span><strong>{{ '${:,.2f}'.format(crypto.equity) if crypto.equity is not none else '—' }}</strong></div><div><span>Best PPO strategy</span><strong class="small-value">{{ crypto.model or "Not started" }}</strong></div></div></section>
-<section class="panel"><div class="section-heading"><h2>Recent automation jobs</h2><a href="{{ url_for('dashboard.status') }}">Data &amp; model status</a></div>{% include 'job_table.html' %}</section>
+    <section class="panel">
+        <div class="section-heading">
+            <h2>Crypto paper trading</h2>
+            <a class="button secondary" href="{{ url_for('crypto.portfolio') }}">Crypto portfolio</a>
+        </div>
+        <div class="stat-grid two">
+            <div>
+                <span>Active imported models</span>
+                <strong>{{ crypto.models }}</strong>
+            </div>
+            <div>
+                <span>Active paper runs</span>
+                <strong>{{ crypto.runs }}</strong>
+            </div>
+        </div>
+        {% if crypto.local_policy %}
+            <div class="summary-line">
+                <span>Local PPO portfolio value: {{ '{:,.2f} USDT'.format(crypto.local_policy.equity) }}</span>
+                <span>Best local PPO strategy: {{ crypto.local_policy.strategy }} {{ crypto.local_policy.label }} · {{ '%+.2f%%'|format(crypto.local_policy.return_pct) }}</span>
+                <a href="{{ url_for('crypto.portfolio', source='release') }}">View PPO portfolios</a>
+            </div>
+        {% endif %}
+        <p class="small muted">{{ crypto.status }}</p>
+    </section>
+    <section class="panel">
+        <div class="section-heading">
+            <h2>Recent automation jobs</h2>
+            <a class="button secondary" href="{{ url_for('dashboard.status') }}">Data &amp; model status</a>
+        </div>
+        {% include 'job_table.html' %}
+    </section>
 {% endblock %}

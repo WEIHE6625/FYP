@@ -44,16 +44,10 @@ def download_prices() -> pd.DataFrame:
         frames.append(frame)
 
     output = pd.concat(frames, ignore_index=True).sort_values(["date", "ticker"])
-    # Do not silently change the price basis of already-held virtual units.
+    # Preserve the already-used adjusted-price basis across provider dividend revisions.
     if config.STOCK_RAW.exists():
         previous = pd.read_csv(config.STOCK_RAW, dtype={"date": str})
-        overlap = previous.merge(output, on=["date", "ticker"], suffixes=("_old", "_new"))
-        if not overlap.empty and not np.allclose(overlap["close_old"], overlap["close_new"], rtol=1e-5, atol=1e-5):
-            from database.connection import transaction
-            with transaction() as connection:
-                has_fills = connection.execute("SELECT 1 FROM fills f JOIN orders o ON f.order_id=o.order_id JOIN accounts a ON o.account_id=a.account_id WHERE a.asset_type='stock' LIMIT 1").fetchone()
-            if has_fills:
-                raise RuntimeError("Historical adjusted prices were revised. Reconcile the virtual-unit price basis before continuing.")
+        output = extend_price_history(previous, output)
 
     config.STOCK_RAW.parent.mkdir(parents=True, exist_ok=True)
     temporary = config.STOCK_RAW.with_suffix(".tmp")
@@ -61,3 +55,36 @@ def download_prices() -> pd.DataFrame:
     temporary.replace(config.STOCK_RAW)
 
     return output
+
+
+# Append fresh bars in the same virtual-unit price basis as the retained history.
+def extend_price_history(previous: pd.DataFrame, downloaded: pd.DataFrame) -> pd.DataFrame:
+
+    if previous.duplicated(["date", "ticker"]).any():
+        raise ValueError("Stored market data contains duplicate ticker-date rows.")
+
+    if "raw_close" not in previous:
+        previous = previous.assign(raw_close=previous["close"])
+
+    frames = []
+    for symbol in config.TICKERS + [config.MARKET_TICKER]:
+        old = previous[previous["ticker"] == symbol].sort_values("date")
+        new = downloaded[downloaded["ticker"] == symbol].sort_values("date")
+        if old.empty or new.empty:
+            raise ValueError(f"Missing price history for {symbol}.")
+
+        overlap = old.merge(new, on=["date", "ticker"], suffixes=("_old", "_new")).tail(20)
+        if overlap.empty or overlap.iloc[-1]["date"] != old.iloc[-1]["date"]:
+            raise ValueError(f"Cannot reconcile adjusted prices for {symbol} at the last stored session.")
+
+        ratios = overlap["close_old"].to_numpy() / overlap["close_new"].to_numpy()
+        scale = float(ratios[-1])
+        if not np.isfinite(ratios).all() or scale <= 0 or not np.allclose(ratios, scale, rtol=0.001, atol=0):
+            raise ValueError(f"Historical adjusted prices changed non-proportionally for {symbol}; review the price basis.")
+
+        additions = new[new["date"] > old.iloc[-1]["date"]].copy()
+        for field in ("open", "high", "low", "close"):
+            additions[field] *= scale
+        frames.extend([old, additions])
+
+    return pd.concat(frames, ignore_index=True).sort_values(["date", "ticker"])

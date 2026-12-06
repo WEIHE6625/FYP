@@ -1,78 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Crypto portfolio | Investment Lab{% endblock %}
-{% macro pct(value, sign=true) %}{% if value is none %}—{% elif sign %}{{ '%+.2f%%'|format(value) }}{% else %}{{ '%.2f%%'|format(value) }}{% endif %}{% endmacro %}
-{% macro money(value) %}{{ '{:,.2f}'.format(value) }}{% endmacro %}
 {% block content %}
-<h1>Crypto portfolio</h1>
-<p class="subtitle">Paper trading · Hourly BTC, ETH and ADA · Every PPO strategy with its own 10,000 USDT{% if view and view.release %} · Release {{ view.release.release_id }}{% endif %}</p>
-{% if notice %}<p class="notice error" role="alert">{{ notice }}</p>{% endif %}
-{% if view and view.started %}
-{% set chosen = view.summary|selectattr('strategy', 'equalto', view.strategy)|first %}
-{% set b1 = view.summary|selectattr('strategy', 'equalto', 'B1')|first %}
-<form class="filters panel" method="get">
-    <label>Strategy<select name="strategy" onchange="this.form.submit()">{% for row in view.summary %}{% if row.strategy != 'B1' %}<option value="{{ row.strategy }}" {{ 'selected' if row.strategy == view.strategy }}>{{ row.strategy }} · {{ row.label }}{{ ' (best)' if row.strategy == view.best }}</option>{% endif %}{% endfor %}</select></label>
-    <label>Seed<select name="seed" onchange="this.form.submit()">{% for row in view.seeds %}<option value="{{ row.seed }}" {{ 'selected' if row.seed == view.seed }}>{{ row.seed }}</option>{% endfor %}</select></label>
-    <button type="submit">Show</button>
-</form>
-<section class="panel">
-    <div class="section-heading"><h2>{{ chosen.strategy }} · {{ chosen.label }}</h2><span class="small muted">Started {{ view.started_at[:16]|replace('T', ' ') }} UTC · valued at {{ view.valued_at[:16]|replace('T', ' ') }} UTC, the latest hourly close</span></div>
-    <div class="stat-grid four">
-        <div><span>Mean portfolio value (USDT)</span><strong>{{ money(chosen.equity) }}</strong></div>
-        <div><span>Mean return</span><strong class="{{ 'positive' if chosen.return_pct >= 0 else 'negative' }}">{{ pct(chosen.return_pct) }}</strong></div>
-        <div><span>Buy and hold</span><strong class="{{ 'positive' if b1.return_pct >= 0 else 'negative' }}">{{ pct(b1.return_pct) }}</strong></div>
-        <div><span>Mean max drawdown</span><strong class="negative">{{ pct(chosen.drawdown_pct, false) }}</strong></div>
-    </div>
-    <p class="small muted">{% if view.strategy == view.best %}Best strategy {{ 'so far by mean return' if view.ranked_by == 'live' else 'on the September–November research holdout, as nothing has traded yet' }}. {% endif %}Each strategy runs its {{ chosen.seeds }} trained seeds as separate portfolios; values are their mean. Every hour a policy sees the closed candle, the model forecasts and its own holdings, and trades at the next open: {{ '%.2f'|format(view.release.trading.fee_rate * 100) }}% fee, {{ '%.2f'|format((view.release.trading.half_spread_rate + view.release.trading.slippage_rate) * 100) }}% spread and slippage, a buy never lifts one coin above {{ '%.0f'|format(view.release.trading.max_coin_weight * 100) }}% of equity.</p>
-</section>
-<section class="panel">
-    <h2>All strategies</h2>
-    <div class="table-responsive"><table>
-        <thead><tr><th>Strategy</th><th class="number">Value (USDT)</th><th class="number">Return</th><th class="number">± seeds</th><th class="number">Max drawdown</th><th class="number">Invested</th><th class="number">Fills</th><th class="number">Fees (USDT)</th></tr></thead>
-        <tbody>{% for row in view.summary %}<tr>
-            <td>{% if row.strategy != 'B1' %}<a href="?strategy={{ row.strategy }}">{{ row.strategy }} · {{ row.label }}</a>{% else %}{{ row.strategy }} · {{ row.label }}{% endif %}{{ ' ★' if row.strategy == view.best }}</td>
-            <td class="number">{{ money(row.equity) }}</td>
-            <td class="number {{ 'positive' if row.return_pct >= 0 else 'negative' }}">{{ pct(row.return_pct) }}</td>
-            <td class="number">{{ '%.2f'|format(row.return_std) if row.return_std is not none else '—' }}</td>
-            <td class="number">{{ pct(row.drawdown_pct, false) }}</td>
-            <td class="number">{{ pct(row.invested_pct, false) }}</td>
-            <td class="number">{{ '%.0f'|format(row.fills) }}</td>
-            <td class="number">{{ money(row.fees) }}</td>
-        </tr>{% endfor %}</tbody>
-    </table></div>
-    <div id="crypto-equity-chart" class="chart"></div>
-    <div id="crypto-drawdown-chart" class="small-chart"></div>
-    <script type="application/json" id="crypto-backtest-data">{{ view.chart|tojson }}</script>
-    <p class="small muted">Means across seeds. Buy and hold (B1) bought one third of each coin at the first open and holds. ★ marks the default strategy.</p>
-</section>
-<section class="panel">
-    <h2>{{ view.strategy }} seeds</h2>
-    <div class="table-responsive"><table>
-        <thead><tr><th>Seed</th><th class="number">Value (USDT)</th><th class="number">Return</th><th class="number">Cash</th>{% for coin in ['BTC', 'ETH', 'ADA'] %}<th class="number">{{ coin }}</th>{% endfor %}<th>Next action (at the next open)</th></tr></thead>
-        <tbody>{% for row in view.seeds %}<tr>
-            <td><a href="?strategy={{ view.strategy }}&seed={{ row.seed }}">{{ row.seed }}</a></td>
-            <td class="number">{{ money(row.equity) }}</td>
-            <td class="number {{ 'positive' if row.return_pct >= 0 else 'negative' }}">{{ pct(row.return_pct) }}</td>
-            <td class="number">{{ pct(100 * row.cash / row.equity, false) }}</td>
-            {% for coin in ['BTC', 'ETH', 'ADA'] %}<td class="number">{{ pct(100 * row.weights[coin], false) }}<br><span class="small muted">{{ '%.6f'|format(row.qty[coin]) }}</span></td>{% endfor %}
-            <td>{% if row.next_action %}{% set ns = namespace(parts=[]) %}{% for coin, a in row.next_action.items() %}{% if a > 0 and row.cash >= 10 %}{% set ns.parts = ns.parts + ['buy ' ~ coin ~ ' with ' ~ '%.0f'|format(a * 100) ~ '% of cash'] %}{% elif a < 0 and row.qty[coin] > 0 %}{% set ns.parts = ns.parts + ['sell ' ~ '%.0f'|format(-a * 100) ~ '% of ' ~ coin] %}{% endif %}{% endfor %}{{ ns.parts|join(', ') if ns.parts else 'hold' }}{% else %}—{% endif %}</td>
-        </tr>{% endfor %}</tbody>
-    </table></div>
-    <p class="small muted">Weights are shares of the portfolio value at the last closed candle (coin quantity below). The next action is the policy's decision on that candle; it fills at the next hourly open and appears here after that hour closes.</p>
-</section>
-<section class="panel">
-    <h2>{{ view.strategy }} · seed {{ view.seed }}</h2>
-    <div id="crypto-detail-equity" class="small-chart"></div>
-    <div id="crypto-detail-weights" class="chart"></div>
-    <script type="application/json" id="crypto-detail-data">{{ view.detail|tojson }}</script>
-    <h2>Latest fills of {{ view.strategy }}</h2>
-    <div class="table-responsive"><table>
-        <thead><tr><th>Time (UTC)</th><th class="number">Seed</th><th>Coin</th><th>Side</th><th class="number">Quantity</th><th class="number">Fill price</th><th class="number">Value (USDT)</th><th class="number">Fee</th></tr></thead>
-        <tbody>{% for row in view.fills %}<tr><td>{{ row.filled_at[:16]|replace('T', ' ') }}</td><td class="number">{{ row.seed }}</td><td>{{ row.coin }}</td><td>{{ row.side }}</td><td class="number">{{ '%.6f'|format(row.quantity) }}</td><td class="number">{{ '{:,.4f}'.format(row.price) }}</td><td class="number">{{ money(row.notional) }}</td><td class="number">{{ '%.4f'|format(row.fee) }}</td></tr>{% else %}<tr><td colspan="8" class="empty">No fills yet.</td></tr>{% endfor %}</tbody>
-    </table></div>
-    <p class="small muted">Latest 50 fills across this strategy's seeds. Paper trading only: no real orders are sent.</p>
-</section>
-{% elif not notice %}
-<section class="panel"><h2>Not started</h2><p class="empty">The portfolios start at the latest closed hour the first time this page or <code>python -m scripts.update_crypto</code> runs.</p></section>
-{% endif %}
-<p class="small muted">Opening this page catches every portfolio up to the latest closed hour; so does <code>python -m scripts.update_crypto</code>. Hours missed while nothing ran are processed in order, each with only the candles that had closed by then, so the result matches running on time. Market data is fetched live and kept in memory; only the portfolios are saved.</p>
+{% include "crypto_source_links.html" %}
+    <h1>Crypto portfolio</h1>
+    <p class="subtitle">Long-only spot paper trading · PPO and buy-and-hold · USDT</p>
+    <p class="small muted">Funding, reset and manual trading controls are pending agreement. No real orders are supported.</p>
+    {% include 'crypto_run.html' %}
 {% endblock %}

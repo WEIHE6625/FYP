@@ -1,23 +1,317 @@
 {% extends "base.html" %}
 {% block title %}Stock portfolio | Investment Lab{% endblock %}
 {% block content %}
-<h1>Stock portfolio</h1>
-<p class="subtitle">Current paper trading · Maximum Sharpe · Monthly rebalance · 126-day signal · 0.10% fee</p>
-<section class="panel">
-    <div class="section-heading"><h2>Account summary</h2><span class="small muted">{{ equity[-1].valuation_date if equity else 'No valuation recorded' }}</span></div>
-    <div class="stat-grid four">
-        <div><span>Available cash</span><strong>${{ '{:,.2f}'.format(cash) }}</strong></div>
-        <div><span>Last valued equity</span><strong>{{ '${:,.2f}'.format(equity[-1].equity) if equity else '—' }}</strong></div>
-        <div><span>Cumulative return</span><strong>{{ '%+.2f%%'|format(equity[-1].cumulative_return_pct) if equity else '—' }}</strong></div>
-        <div><span>Planned execution</span><strong class="small-value">{{ rebalance.planned_execution_at[:10] if rebalance and rebalance.status == 'pending' else 'Not scheduled' }}</strong></div>
+    <div class="page-heading">
+        <h1>Stock portfolio</h1>
+        <button class="secondary danger-button" id="open-reset-simulation" type="button" aria-haspopup="dialog">Start a new simulation</button>
     </div>
-</section>
-<section class="panel"><h2>Equity and drawdown</h2>{% if equity %}<div id="equity-chart" class="chart"></div><div id="drawdown-chart" class="small-chart"></div><script type="application/json" id="equity-data">{{ chart_data|tojson }}</script>{% else %}<p class="empty">No recorded daily valuations. For immediate historical results, use <a href="{{ url_for('stock.backtesting') }}">stock backtesting</a>.</p>{% endif %}
-    <dl class="details metric-details"><dt>Annualized return</dt><dd>{{ '%.2f%%'|format(metrics.annualized_return*100) if metrics.annualized_return is not none else '—' }}</dd><dt>Annualized volatility</dt><dd>{{ '%.2f%%'|format(metrics.volatility*100) if metrics.volatility is not none else '—' }}</dd><dt>Sharpe ratio</dt><dd>{{ '%.2f'|format(metrics.sharpe) if metrics.sharpe is not none else '—' }}</dd><dt>Maximum drawdown</dt><dd>{{ '%.2f%%'|format(metrics.drawdown) if metrics.drawdown is not none else '—' }}</dd><dt>Recorded fees</dt><dd>${{ '%.2f'|format(metrics.fees) }}</dd><dt>Recorded turnover</dt><dd>{{ '%.2f%%'|format(metrics.turnover*100) }}</dd></dl>
-</section>
-<div class="dashboard-grid">
-    <section class="panel"><h2>Target allocations</h2>{% if rebalance %}<p class="small muted">{{ rebalance.status|capitalize }} · {{ rebalance.planned_execution_at }} · {{ rebalance.reason or '' }}</p><div class="table-responsive"><table><thead><tr><th>Stock</th><th class="number">Target weight</th><th class="number">Forecast</th></tr></thead><tbody>{% for row in allocations %}<tr><td>{{ row.symbol }}</td><td class="number">{{ '%.2f%%'|format(row.target_weight*100) }}</td><td class="number">{{ '%+.2f%%'|format(row.predicted_return_pct) if row.predicted_return_pct is not none else '—' }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty">No monthly decision recorded</p>{% endif %}</section>
-    <section class="panel"><h2>Confirmed holdings</h2>{% if holdings %}<div class="table-responsive"><table><thead><tr><th>Stock</th><th class="number">Virtual units</th><th class="number">Current weight</th></tr></thead><tbody>{% for symbol, quantity in holdings.items() %}<tr><td>{{ symbol }}</td><td class="number">{{ '%.6f'|format(quantity) }}</td><td class="number">{{ '%.2f%%'|format(actual_weights[symbol]*100) if symbol in actual_weights else '—' }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty">No executed positions</p>{% endif %}</section>
-</div>
-<section class="panel"><h2>Confirmed simulated fills</h2>{% if trades %}<div class="table-responsive"><table><thead><tr><th>Date</th><th>Stock</th><th>Side</th><th class="number">Virtual units</th><th class="number">Price</th><th class="number">Fee</th></tr></thead><tbody>{% for row in trades %}<tr><td>{{ row.filled_at }}</td><td>{{ row.symbol }}</td><td>{{ row.side|capitalize }}</td><td class="number">{{ '%.6f'|format(row.quantity) }}</td><td class="number">${{ '%.2f'|format(row.price) }}</td><td class="number">${{ '%.2f'|format(row.fee_base) }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty">No simulated fills</p>{% endif %}<p class="small muted">Adjusted-price virtual units; no real brokerage orders</p></section>
+    <p class="subtitle">Current paper trading · Maximum Sharpe · Monthly + manual rebalance · 126-day signal · 0.10% fee</p>
+    <section class="panel">
+        <div class="section-heading">
+            <h2>Account summary</h2>
+            <span class="small muted">{{ equity[-1].valuation_date if equity else 'No valuation recorded' }}</span>
+        </div>
+        <div class="stat-grid four">
+            <div>
+                <span>Available cash</span>
+                <strong>${{ '{:,.2f}'.format(cash) }}</strong>
+            </div>
+            <div>
+                <span>Current marked equity</span>
+                <strong>{{ '${:,.2f}'.format(marked_equity) if marked_equity is not none else '—' }}</strong>
+            </div>
+            <div>
+                <span>Cumulative return</span>
+                <strong>{{ '%+.2f%%'|format(equity[-1].cumulative_return_pct) if equity else '—' }}</strong>
+            </div>
+            <div>
+                <span>Planned execution</span>
+                <strong class="small-value">{{ rebalance.planned_execution_at[:10] if rebalance and rebalance.status == 'pending' else 'Not scheduled' }}</strong>
+            </div>
+        </div>
+    </section>
+    <div class="portfolio-controls">
+        <section class="panel">
+            <div class="section-heading">
+                <h2>Rebalancing</h2>
+                <span class="small muted">US trading-session dates</span>
+            </div>
+            <dl class="details metric-details">
+                <dt>Latest completed session</dt>
+                <dd>{{ state.cutoff }}</dd>
+                <dt>Last equity valuation</dt>
+                <dd>{{ state.last_valuation or 'Not recorded' }}</dd>
+                <dt>Valuation time (UTC)</dt>
+                <dd>{{ equity[-1].valued_at if equity else '—' }}</dd>
+                <dt>Last allocation decision</dt>
+                <dd>{{ state.last.signal_at[:10] if state.last else 'None' }}</dd>
+                <dt>Next automatic decision</dt>
+                <dd>{{ state.next_auto }}</dd>
+                <dt>Next possible execution</dt>
+                <dd>{{ state.next_open[:10] }}</dd>
+            </dl>
+            <div class="action-links">
+                <form method="post" action="{{ url_for('actions.account_action', action='rebalance') }}">
+                    <input type="hidden" name="form_token" value="{{ form_token }}">
+                    <button type="submit" {% if state.reason %}disabled title="{{ state.reason }}"{% endif %}>{{ 'Rebalance now' if state.initialized else 'Initialize portfolio' }}</button>
+                </form>
+                <a class="button secondary" href="{{ url_for('stock.portfolio', preview=1) }}">Preview allocations</a>
+            </div>
+            {% if preview_error %}
+                <p class="notice error">{{ preview_error }}</p>
+            {% endif %}
+            {% if preview %}
+                <h2>Allocation preview — {{ preview.origin }}</h2>
+                <p class="small muted">Based on equity ${{ '{:,.2f}'.format(preview.equity) }} before fees. No orders created.</p>
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Stock</th>
+                                <th class="number">Current weight</th>
+                                <th class="number">Target weight</th>
+                                <th class="number">Target value</th>
+                                <th class="number">126-day forecast</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in preview.allocations|sort(attribute='target_weight', reverse=true) %}
+                                <tr>
+                                    <td>{{ row.symbol }}</td>
+                                    <td class="number">{{ '%.2f%%'|format(row.pre_weight*100) }}</td>
+                                    <td class="number">{{ '%.2f%%'|format(row.target_weight*100) }}</td>
+                                    <td class="number">${{ '{:,.2f}'.format(row.target_value) }}</td>
+                                    <td class="number">{{ '%+.2f%%'|format(row.predicted_return_pct) }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% endif %}
+        </section>
+        <section class="panel">
+            <h2>Virtual funds</h2>
+            <div class="stat-grid two">
+                <div>
+                    <span>Net contributed capital</span>
+                    <strong>${{ '{:,.2f}'.format(net_capital) }}</strong>
+                </div>
+                <div>
+                    <span>Investment profit / loss</span>
+                    <strong>{{ '${:+,.2f}'.format(marked_equity-net_capital) if marked_equity is not none else '—' }}</strong>
+                </div>
+            </div>
+            <form class="filters" method="post" action="{{ url_for('actions.account_action', action='deposit') }}">
+                <input type="hidden" name="form_token" value="{{ form_token }}">
+                <label>
+                    Amount (USD)
+                    <input type="number" name="amount" min="0.01" max="1000000000" step="0.01" required>
+                </label>
+                <button type="submit">Deposit</button>
+                <button class="secondary" type="submit" formaction="{{ url_for('actions.account_action', action='withdraw') }}">Withdraw cash</button>
+            </form>
+            <p class="notice error small" role="note">Funds can change only after a current valuation, before the next open, with no pending allocation. Withdrawals are limited to available cash.</p>
+        </section>
+    </div>
+    <section class="panel">
+        <h2>Funding history</h2>
+        {% if flows %}
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Recorded at (UTC)</th>
+                            <th>Effective session</th>
+                            <th class="number">Amount</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for flow in flows %}
+                            <tr>
+                                <td>{{ flow.created_at }}</td>
+                                <td>{{ flow.effective_session }}</td>
+                                <td class="number">{{ '${:+,.2f}'.format(flow.amount) }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="empty">No funding changes recorded.</p>
+        {% endif %}
+    </section>
+    <dialog id="reset-simulation" aria-labelledby="reset-simulation-title">
+        <div class="section-heading">
+            <h2 id="reset-simulation-title">Start a new simulation</h2>
+            <button type="button" class="secondary" id="close-reset-simulation">Cancel</button>
+        </div>
+        <p class="notice error">This archives the current simulation, including any pending allocation, and resets the virtual account. It does not delete your model or forecast history.</p>
+        <form class="filters" method="post" action="{{ url_for('actions.account_action', action='reset') }}">
+            <input type="hidden" name="form_token" value="{{ form_token }}">
+            <label>
+                New initial capital (USD)
+                <input type="number" name="capital" min="1" max="1000000000" step="0.01" value="10000" required>
+            </label>
+            <label>
+                Type RESET to confirm
+                <input name="confirm" required autocomplete="off">
+            </label>
+            <button class="danger-button" type="submit">Archive and reset</button>
+        </form>
+        <p class="small muted">Archives existing holdings, decisions, fills and performance before clearing the current simulation. Forecasts and model history are retained.</p>
+    </dialog>
+    <section class="panel">
+        <div class="section-heading">
+            <h2>Equity and drawdown</h2>
+            <button type="button" class="secondary reset-chart" data-reset-chart="equity" hidden>Reset view</button>
+        </div>
+        {% if equity %}
+            <div id="equity-chart" class="chart"></div>
+            <div id="drawdown-chart" class="small-chart"></div>
+            <script type="application/json" id="equity-data">{{ chart_data|tojson }}</script>
+        {% else %}
+            <p class="empty">No recorded daily valuations. For immediate historical results, use <a class="button secondary" href="{{ url_for('stock.backtesting') }}">stock backtesting</a>.</p>
+        {% endif %}
+        <dl class="details metric-details">
+            <dt>Annualized return</dt>
+            <dd>{{ '%.2f%%'|format(metrics.annualized_return*100) if metrics.annualized_return is not none else '—' }}</dd>
+            <dt>Annualized volatility</dt>
+            <dd>{{ '%.2f%%'|format(metrics.volatility*100) if metrics.volatility is not none else '—' }}</dd>
+            <dt>Sharpe ratio</dt>
+            <dd>{{ '%.2f'|format(metrics.sharpe) if metrics.sharpe is not none else '—' }}</dd>
+            <dt>Maximum drawdown</dt>
+            <dd>{{ '%.2f%%'|format(metrics.drawdown) if metrics.drawdown is not none else '—' }}</dd>
+            <dt>Recorded fees</dt>
+            <dd>${{ '%.2f'|format(metrics.fees) }}</dd>
+            <dt>Recorded turnover</dt>
+            <dd>{{ '%.2f%%'|format(metrics.turnover*100) }}</dd>
+        </dl>
+    </section>
+    <div class="dashboard-grid">
+        <section class="panel">
+            <h2>Target allocations</h2>
+            {% if rebalance %}
+                <p class="small muted">{{ rebalance.status|capitalize }} · {{ rebalance.planned_execution_at }} · {{ rebalance.reason or '' }}</p>
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Stock</th>
+                                <th class="number">Target weight</th>
+                                <th class="number">Forecast</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in allocations %}
+                                <tr>
+                                    <td>{{ row.symbol }}</td>
+                                    <td class="number">{{ '%.2f%%'|format(row.target_weight*100) }}</td>
+                                    <td class="number">{{ '%+.2f%%'|format(row.predicted_return_pct) if row.predicted_return_pct is not none else '—' }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="empty">No allocation decision recorded</p>
+            {% endif %}
+        </section>
+        <section class="panel">
+            <h2>Confirmed holdings</h2>
+            {% if holdings %}
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Stock</th>
+                                <th class="number">Virtual units</th>
+                                <th class="number">Current weight</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for symbol, quantity in holdings.items() %}
+                                <tr>
+                                    <td>{{ symbol }}</td>
+                                    <td class="number">{{ '%.6f'|format(quantity) }}</td>
+                                    <td class="number">{{ '%.2f%%'|format(actual_weights[symbol]*100) if symbol in actual_weights else '—' }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="empty">No executed positions</p>
+            {% endif %}
+        </section>
+    </div>
+    <section class="panel">
+        <h2>Confirmed simulated fills</h2>
+        {% if trades %}
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Stock</th>
+                            <th>Side</th>
+                            <th class="number">Virtual units</th>
+                            <th class="number">Price</th>
+                            <th class="number">Fee</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in trades %}
+                            <tr>
+                                <td>{{ row.filled_at }}</td>
+                                <td>{{ row.symbol }}</td>
+                                <td>{{ row.side|capitalize }}</td>
+                                <td class="number">{{ '%.6f'|format(row.quantity) }}</td>
+                                <td class="number">${{ '%.2f'|format(row.price) }}</td>
+                                <td class="number">${{ '%.2f'|format(row.fee_base) }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="empty">No simulated fills</p>
+        {% endif %}
+        <p class="small muted">Adjusted-price virtual units; no real brokerage orders</p>
+    </section>
+    <section class="panel">
+        <h2>Rebalancing history</h2>
+        {% if history %}
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Signal date</th>
+                            <th>Trigger</th>
+                            <th>Planned execution (UTC)</th>
+                            <th>Status</th>
+                            <th>Reason</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in history %}
+                            <tr>
+                                <td>{{ row.signal_at[:10] }}</td>
+                                <td>{{ row.trigger|capitalize }}</td>
+                                <td>{{ row.planned_execution_at }}</td>
+                                <td>{{ row.status|capitalize }}</td>
+                                <td>{{ row.reason or '—' }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="empty">No rebalancing history.</p>
+        {% endif %}
+        <div class="action-links">
+            {% for kind, label in [('allocations','Allocations'),('transactions','Transactions'),('daily_equity','Performance'),('cash_flows','Funding'),('archives','Archived simulations')] %}
+                <a class="button secondary" href="{{ url_for('actions.export_stock', kind=kind) }}">{{ label }} CSV</a>
+            {% endfor %}
+        </div>
+    </section>
 {% endblock %}

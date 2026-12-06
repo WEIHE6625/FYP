@@ -1,0 +1,142 @@
+<form class="filters panel" method="get">
+    <input type="hidden" name="source" value="records">
+    <input type="hidden" name="source" value="records">
+    <label>
+        Strategy / seed / run
+        <select name="run_id" data-submit-on-change>
+            <option value="">Select a saved run</option>
+            {% for item in runs %}
+                <option value="{{ item.run_id }}" {{ 'selected' if run and item.run_id == run.run_id }}>{{ item.strategy }} · {{ item.seed if item.seed is not none else 'Deterministic' }} · {{ item.run_id }}</option>
+            {% endfor %}
+        </select>
+    </label>
+    <button type="submit">View run</button>
+</form>
+{% if run %}
+    <section class="panel">
+        <h2>{{ run.strategy }} · {{ run.status|capitalize }}</h2>
+        <div class="stat-grid three">
+            <div>
+                <span>Initial capital (USDT)</span>
+                <strong>{{ '{:,.2f}'.format(run.initial_cash) }}</strong>
+            </div>
+            <div>
+                <span>Latest equity (USDT)</span>
+                <strong>{{ '{:,.2f}'.format(valuations[-1].equity) if valuations else '—' }}</strong>
+            </div>
+            <div>
+                <span>Available cash (USDT)</span>
+                <strong>{{ '{:,.2f}'.format(valuations[-1].cash) if valuations else '—' }}</strong>
+            </div>
+        </div>
+        <p class="small muted">Release {{ run.release_id }} · Seed {{ run.seed if run.seed is not none else 'Not applicable' }}</p>
+        {% if valuations %}
+            <p class="small muted">Valued {{ valuations[-1].valued_at }} · Holdings {{ valuations[-1].holdings_json }}</p>
+        {% endif %}
+    </section>
+    <section class="panel">
+        <div class="section-heading">
+            <h2>Portfolio performance</h2>
+            {% if valuations %}
+                <div class="heading-actions">
+                    <button type="button" class="secondary reset-chart" data-reset-chart="crypto-run" hidden>Reset view</button>
+                    <a class="button secondary" href="{{ url_for('crypto.export', kind='valuations', run_id=run.run_id) }}">Valuations CSV</a>
+                </div>
+            {% endif %}
+        </div>
+        {% if valuations %}
+            <p class="small muted">Scroll to zoom · Drag or Shift + scroll to pan when zoomed in</p>
+            <div id="crypto-equity-chart" class="chart"></div>
+            <div id="crypto-drawdown-chart" class="chart"></div>
+            <script type="application/json" id="crypto-run-data">{{ valuations|tojson }}</script>
+        {% else %}
+            <p class="empty">No valuations recorded.</p>
+        {% endif %}
+    </section>
+    <section class="panel">
+        <h2>Trading metrics</h2>
+        {% if metrics %}
+            <dl class="details">
+                {% for name, value in metrics.items() %}
+                    <dt>{{ name }}</dt>
+                    <dd>{{ value }}</dd>
+                {% endfor %}
+            </dl>
+        {% else %}
+            <p class="empty">No imported metrics.</p>
+        {% endif %}
+    </section>
+    <section class="panel">
+        <h2>Recent decisions</h2>
+        {% if decisions %}
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Signal (UTC)</th>
+                            <th>Planned execution (UTC)</th>
+                            <th>Actions</th>
+                            <th>Status</th>
+                            <th class="job-message">Message</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in decisions %}
+                            <tr>
+                                <td>{{ row.signal_at }}</td>
+                                <td>{{ row.planned_execution_at }}</td>
+                                <td>{{ row.actions_json }}</td>
+                                <td>{{ row.status }}</td>
+                                <td class="job-message">{{ row.message or '—' }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="empty">No recorded decisions.</p>
+        {% endif %}
+    </section>
+    <section class="panel">
+        <h2>Recent simulated fills</h2>
+        {% if fills %}
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Filled (UTC)</th>
+                            <th>Symbol</th>
+                            <th>Side</th>
+                            <th>Quantity</th>
+                            <th>Price (USDT)</th>
+                            <th>Fee</th>
+                            <th>Spread cost</th>
+                            <th>Slippage cost</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in fills %}
+                            <tr>
+                                <td>{{ row.filled_at }}</td>
+                                <td>{{ row.symbol }}</td>
+                                <td>{{ row.side }}</td>
+                                <td>{{ row.quantity }}</td>
+                                <td>{{ row.price }}</td>
+                                <td>{{ row.fee }}</td>
+                                <td>{{ row.spread_cost }}</td>
+                                <td>{{ row.slippage_cost }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="empty">No recorded fills.</p>
+        {% endif %}
+    </section>
+{% else %}
+    <section class="panel">
+        <h2>No run selected</h2>
+        <p class="empty">{{ status }} No default strategy or seed is selected.</p>
+    </section>
+{% endif %}

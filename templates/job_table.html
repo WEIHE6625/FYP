@@ -1,3 +1,32 @@
 {% if jobs %}
-<div class="table-responsive"><table><thead><tr><th>Job</th><th>Period</th><th>Status</th><th>Message</th></tr></thead><tbody>{% for job in jobs %}<tr><td>{{ job.job_name }}</td><td>{{ job.period_key }}</td><td class="{{ 'positive' if job.status == 'success' else 'negative' if job.status == 'failed' }}">{{ job.status|capitalize }}</td><td class="job-message">{{ job.message or '—' }}</td></tr>{% endfor %}</tbody></table></div>
-{% else %}<p class="empty">No recorded automation jobs</p>{% endif %}
+    <div class="table-responsive">
+        <table class="job-table">
+            <thead>
+                <tr>
+                    <th>Asset</th>
+                    <th>Job</th>
+                    <th>Period</th>
+                    <th>Status</th>
+                    <th>Started (UTC)</th>
+                    <th>Finished (UTC)</th>
+                    <th class="job-message">Message</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for job in jobs %}
+                    <tr>
+                        <td>{{ job.asset_type|capitalize }}</td>
+                        <td>{{ job.job_name }}</td>
+                        <td>{{ job.period_key }}</td>
+                        <td class="{{ 'positive' if job.status == 'success' else 'negative' if job.status == 'failed' }}">{{ job.status|capitalize }}</td>
+                        <td>{{ job.started_at }}</td>
+                        <td>{{ job.finished_at or '—' }}</td>
+                        <td class="job-message">{{ job.message or '—' }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% else %}
+    <p class="empty">No recorded automation jobs</p>
+{% endif %}

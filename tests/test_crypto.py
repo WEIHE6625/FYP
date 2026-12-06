@@ -276,7 +276,7 @@ def test_paper_trading_catch_up_matches_one_replay(release, monkeypatch):
             last = connection.execute("SELECT equity,marked_at FROM crypto_equity WHERE policy_id=? ORDER BY marked_at DESC LIMIT 1", (row["policy_id"],)).fetchone()
             assert math.isclose(last["equity"], expected[key], rel_tol=1e-9), key
             assert last["marked_at"] == f"{frame.open_time_utc.iloc[-1] + pd.Timedelta(hours=1):%Y-%m-%dT%H:%M:%SZ}"
-        fills = connection.execute("SELECT COUNT(*) FROM crypto_fills").fetchone()[0]
+        fills = connection.execute("SELECT COUNT(*) FROM crypto_policy_fills").fetchone()[0]
     assert fills > 0 and view["strategy"] in rel.strategies and {row["strategy"] for row in view["summary"]} == {"B1", *rel.strategies}
 
 
@@ -293,11 +293,19 @@ def test_release_checksum_is_enforced(release):
 def test_crypto_pages_render(release):
 
     from app import create_app
+    from database.connection import transaction
 
     client = create_app().test_client()
     page = client.get("/crypto/backtesting?run=1&strategy=M1&seed=1")
     assert page.status_code == 200 and b"Strategy comparison" in page.data and b"crypto-detail-data" in page.data
-    page = client.get("/crypto/portfolio")  # No network in tests: the update fails and the page says so.
-    assert page.status_code == 200 and b"Crypto portfolio" in page.data
+    page = client.get("/crypto/portfolio?source=release")
+    assert page.status_code == 200 and b"Crypto portfolio" in page.data and b"scripts.update_crypto" in page.data
     page = client.get("/crypto/prediction?coin=ADA&target=mfe&horizon=30d")  # Unavailable choices fall back to what exists.
     assert page.status_code == 200 and b"Recent forecasts of this model" in page.data and b"next 3h" in page.data
+    assert b'name="source" value="release"' in page.data
+    page = client.get("/crypto/prediction")
+    assert page.status_code == 200 and b'name="source" value="records"' in page.data
+    assert client.get("/crypto/prediction?source=invalid").status_code == 400
+    with transaction() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM crypto_policies").fetchone()[0] == 0
+        assert connection.execute("SELECT COUNT(*) FROM job_runs WHERE asset_type='crypto'").fetchone()[0] == 0

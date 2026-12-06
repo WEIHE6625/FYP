@@ -1,0 +1,26 @@
+{
+  "prediction_tickers_20": [
+    "AAPL",
+    "MSFT",
+    "AMZN",
+    "GOOGL",
+    "META",
+    "NVDA",
+    "JPM",
+    "JNJ",
+    "XOM",
+    "WMT",
+    "AAL",
+    "KSS",
+    "OXY",
+    "VFC",
+    "NWL",
+    "FMC",
+    "SLB",
+    "HAL",
+    "KHC",
+    "CCL"
+  ],
+  "market_only": "SPY",
+  "note": "Fixed retrospective V9 universe, not reselected."
+}

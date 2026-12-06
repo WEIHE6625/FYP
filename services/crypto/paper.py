@@ -168,7 +168,7 @@ def update(now: pd.Timestamp | None = None) -> dict:
                     connection.execute("UPDATE crypto_policies SET next_action_json=? WHERE policy_id=?", (json.dumps(step["next_action"]), row["policy_id"]))
                 continue
             connection.executemany("INSERT OR REPLACE INTO crypto_equity VALUES (?,?,?,?,?,?,?,?)", [(row["policy_id"], *mark) for mark in step["marks"]])
-            connection.executemany("INSERT INTO crypto_fills(policy_id,filled_at,coin,side,quantity,price,notional,fee,friction) VALUES (?,?,?,?,?,?,?,?,?)", [(row["policy_id"], *fill) for fill in step["fills"]])
+            connection.executemany("INSERT INTO crypto_policy_fills(policy_id,filled_at,coin,side,quantity,price,notional,fee,friction) VALUES (?,?,?,?,?,?,?,?,?)", [(row["policy_id"], *fill) for fill in step["fills"]])
             s = step["state"]
             connection.execute("UPDATE crypto_policies SET last_candle=?,cash=?,qty_btc=?,qty_eth=?,qty_ada=?,entered=?,next_action_json=? WHERE policy_id=?",
                                (s["last_candle"], max(s["cash"], 0.0), *[max(q, 0.0) for q in s["qty"]], s["entered"], json.dumps(step["next_action"]), row["policy_id"]))
@@ -193,7 +193,7 @@ def overview(strategy: str | None = None, seed: int | None = None) -> dict:
             return {"release": release.manifest, "started": False}
         ids = [r["policy_id"] for r in rows]
         marks = pd.read_sql_query(f"SELECT * FROM crypto_equity WHERE policy_id IN ({','.join('?' * len(ids))}) ORDER BY marked_at", connection, params=ids)
-        fills = pd.read_sql_query(f"SELECT * FROM crypto_fills WHERE policy_id IN ({','.join('?' * len(ids))}) ORDER BY filled_at DESC, fill_id DESC", connection, params=ids)
+        fills = pd.read_sql_query(f"SELECT * FROM crypto_policy_fills WHERE policy_id IN ({','.join('?' * len(ids))}) ORDER BY filled_at DESC, fill_id DESC", connection, params=ids)
     policies = pd.DataFrame([dict(r) for r in rows])
     marks["marked_at"] = pd.to_datetime(marks.marked_at, utc=True)
     last_prices, by_policy = {}, []

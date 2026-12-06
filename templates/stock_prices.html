@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Stock prices | Investment Lab{% endblock %}
+{% block content %}
+    <h1>Stock prices</h1>
+    <p class="subtitle">Observed US daily market prices · Latest completed session in the local data cache</p>
+    <form class="filters panel" method="get">
+        <label>
+            Stock
+            <select name="symbol" data-submit-on-change>
+                {% for item in tickers %}
+                    <option value="{{ item }}" {{ 'selected' if item == symbol }}>{{ item }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>
+            History
+            <select name="period" data-submit-on-change>
+                <option value="3m" {{ 'selected' if period == '3m' }}>3 months</option>
+                <option value="1y" {{ 'selected' if period == '1y' }}>1 year</option>
+                <option value="all" {{ 'selected' if period == 'all' }}>All available</option>
+            </select>
+        </label>
+        <button type="submit">View prices</button>
+    </form>
+    {% if error %}
+        <p class="notice error" role="alert">{{ error }}</p>
+    {% endif %}
+    {% if chart %}
+        <section class="panel">
+            <div class="section-heading">
+                <h2>{{ symbol }} · Daily market price</h2>
+                <span class="small muted">Last recorded session: {{ chart.dates[-1] }}</span>
+            </div>
+            <div class="stat-grid two">
+                <div>
+                    <span>{{ 'Adjusted close' if chart.adjusted else 'Market close' }} (USD)</span>
+                    <strong>${{ '{:,.2f}'.format(chart.latest_close) }}</strong>
+                </div>
+                <div>
+                    <span>Change from previous displayed session</span>
+                    <strong class="{{ 'positive' if chart.change_pct is not none and chart.change_pct > 0 else 'negative' if chart.change_pct is not none and chart.change_pct < 0 }}">{{ '%+.2f%%'|format(chart.change_pct) if chart.change_pct is not none else '—' }}</strong>
+                </div>
+            </div>
+            <div class="section-heading">
+                <h2>Price history</h2>
+                <div class="chart-switch" aria-label="Chart type">
+                    <button class="secondary active" type="button" id="line-chart-button" aria-pressed="true">Line</button>
+                    <button class="secondary" type="button" id="candle-chart-button" aria-pressed="false">Candlestick</button>
+                    <button class="secondary reset-chart" type="button" data-reset-chart="price" hidden>Reset view</button>
+                </div>
+            </div>
+            <p class="small muted chart-instructions" id="price-chart-instructions">Scroll to zoom · When zoomed in, drag or Shift + scroll to pan · Reset view to restore the full range</p>
+            <div id="price-chart" class="chart" aria-label="Observed daily stock prices" aria-describedby="price-chart-instructions"></div>
+            <script type="application/json" id="market-price-data">{{ chart|tojson }}</script>
+            <p class="small muted">Source: the application's saved Yahoo Finance daily bars. {{ 'Adjusted prices are shown because provider close is unavailable.' if chart.adjusted else 'Closing prices use the stored provider close; open, high and low are reconstructed using the same session adjustment ratio.' }} This is not a real-time or intraday quote. Run Update market data on the dashboard to retrieve newly completed sessions.</p>
+        </section>
+    {% endif %}
+{% endblock %}

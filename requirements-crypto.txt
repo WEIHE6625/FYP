@@ -1,0 +1,6 @@
+# Pending partner runtime compatibility verification.
+# Install requirements.txt for the stock/shared application first.
+# Do not install research notebook versions blindly: pandas >=3 conflicts with requirements.txt.
+# Partner: add verified inference-only dependencies and exact supported Python version here.
+# PyTorch / chronos-forecasting / transformers / PEFT / Gymnasium / stable-baselines3
+# may be required depending on exported releases. GPU training is not part of this skeleton.
