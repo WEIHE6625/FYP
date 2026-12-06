@@ -1,5 +1,6 @@
 import json
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -197,11 +198,17 @@ def test_live_forecast_view(release):
     view = forecasts.forecast_view("BTC", "log_return", "3h")
     assert view["made_at"] == last.open_time_utc + pd.Timedelta(hours=1) and view["target_time"] == view["made_at"] + pd.Timedelta(hours=3)
     assert math.isclose(view["implied_price"], last.close * math.exp(view["prediction"])) and view["ppo_group"] == "Short"
+    assert view["price"]["currency"] == "USDT"
+    assert view["price"]["interval_ms"] == 3600000
+    assert view["price"]["dates"][-1] == view["price"]["origin"]
+    assert view["price"]["open"][-1] == pytest.approx(last.open)
+    assert view["price"]["predicted_price"] == pytest.approx(view["implied_price"])
     assert view["track"]["matured"] == forecasts.TRACK["1h"] - 3 and 0 <= view["track"]["direction_accuracy"] <= 1
     assert "deriv_funding_rate" not in view["missing_inputs"] and view["input_count"] == 2
 
     classes = forecasts.forecast_view("BTC", "triple_barrier", "1h")
     assert math.isclose(sum(c["probability"] for c in classes["classes"]), 1, rel_tol=1e-6) and [c["label"] for c in classes["classes"]] == ["Take profit", "Hold", "Stop loss"]
+    assert classes["price"]["predicted_price"] is None
 
     patch = forecasts.forecast_view("BTC", "log_return", "6h")
     assert np.isfinite(patch["prediction"]) and len(patch["chart"]["predicted"]) == forecasts.TRACK["1h"]
@@ -225,6 +232,7 @@ def test_live_external_alignment(monkeypatch):
     perp = pd.DataFrame({"open_time": spot.open_time, "close": 2.0, "quote_asset_volume": 5.0})
     days = pd.date_range("2026-11-01", "2026-11-19", freq="D", tz="UTC")
     onchain = pd.DataFrame({"available_time_utc": days + pd.Timedelta(hours=48), **{c: np.arange(len(days), dtype=float) for c in live_data.ONCHAIN.values()}})
+    onchain["available_time_utc"] = onchain["available_time_utc"].astype("datetime64[ms, UTC]")
     labels = pd.date_range(end - pd.Timedelta(hours=3), end, freq="5min", tz="UTC")
     metrics = pd.DataFrame({"available_time_utc": labels + pd.Timedelta(minutes=10), **{c: np.arange(len(labels), dtype=float) for c in live_data.METRICS.values()}})
     monkeypatch.setattr(live_data, "spot_market", lambda *a: spot.copy())
@@ -290,22 +298,256 @@ def test_release_checksum_is_enforced(release):
         bundle.load_release()
 
 
-def test_crypto_pages_render(release):
+def test_crypto_pages_render(release, monkeypatch):
 
     from app import create_app
     from database.connection import transaction
+    from services.crypto import prediction_grid
+
+    frame = live_features()
+    calls = []
+
+    def live(coin, interval, now):
+        calls.append((coin, interval))
+        return frame
+
+    monkeypatch.setattr(prediction_grid, "live_frame", live)
+    monkeypatch.setattr(prediction_grid, "historical_frame", lambda coin, interval: frame)
 
     client = create_app().test_client()
     page = client.get("/crypto/backtesting?run=1&strategy=M1&seed=1")
     assert page.status_code == 200 and b"Strategy comparison" in page.data and b"crypto-detail-data" in page.data
+    assert b'data-reset-chart="crypto-performance"' in page.data
     page = client.get("/crypto/portfolio?source=release")
     assert page.status_code == 200 and b"Crypto portfolio" in page.data and b"scripts.update_crypto" in page.data
-    page = client.get("/crypto/prediction?coin=ADA&target=mfe&horizon=30d")  # Unavailable choices fall back to what exists.
-    assert page.status_code == 200 and b"Recent forecasts of this model" in page.data and b"next 3h" in page.data
-    assert b'name="source" value="release"' in page.data
-    page = client.get("/crypto/prediction")
+    page = client.get("/crypto/prediction?coin=BTC&interval=1h")
+    assert page.status_code == 200 and b"Latest forecasts" in page.data and b"Historical forecasts" in page.data
+    assert b'name="target"' not in page.data
+    assert b'<table>' not in page.data
+    assert b'forecast-log_return' not in page.data and b"Log return" not in page.data
+    mfe = page.data.split(b'aria-labelledby="forecast-mfe"', 1)[1].split(b"</ol>", 1)[0]
+    assert mfe.index(b"Next 3h") < mfe.index(b"Next 6h") < mfe.index(b"Next 12h")
+    assert b"Next 1h" not in mfe and b"Unavailable" in mfe
+    assert b"XGBoost" not in page.data and b"PatchTST" not in page.data
+    assert b"RMSE" not in page.data and b"Macro F1" not in page.data
+    assert b'"time_zone": "MYT"' in page.data
+    assert b'id="candle-chart-button"' in page.data and b'id="market-price-data"' in page.data
+    assert b'href="/crypto/portfolio?source=release"' in page.data
+    assert calls == [("BTC", "1h")]
+    replay_url = "/crypto/prediction?coin=BTC&interval=1h&mode=historical&origin_myt=2026-11-20"
+    page = client.get(f"{replay_url}&origin_hour=08")
+    assert page.status_code == 200 and b"Historical replay" in page.data and b"Actual:" in page.data
+    assert b"Candle close 2026-11-20 08:00 MYT" in page.data
+    assert b'name="origin_myt" type="date" value="2026-11-20"' in page.data
+    assert b'type="datetime-local"' not in page.data
+    assert b'<option value="08" selected>08:00</option>' in page.data
+    assert all(f'>{hour:02d}:00</option>'.encode() in page.data for hour in range(24))
+    assert b'"2026-11-20T08:00:00"' in page.data
+    replay_chart = json.loads(page.data.split(b'id="market-price-data">', 1)[1].split(b"</script>", 1)[0])
+    assert replay_chart["dates"][-1] == "2026-11-20T08:00:00"
+    assert all(point["horizon"] == "1h" for point in replay_chart.get("forecast", {}).get("scenario", []))
+    assert b'<table>' not in page.data and b'class="forecast-timelines"' in page.data
+    assert all(f'<li data-horizon="{horizon}">'.encode() in page.data for horizon in ("1h", "3h", "6h", "12h"))
+    assert b"Log return" not in page.data and b"RMSE reduction vs baseline" not in page.data
+    assert b"Choose an hour between 00:00 and 23:00 MYT." in client.get(f"{replay_url}&origin_hour=24").data
+    assert b"Candle close 2026-11-20 08:00 MYT" in client.get(f"{replay_url}T08:00").data
+    assert calls == [("BTC", "1h")]
+    page = client.get("/crypto/prediction?coin=ADA&interval=1d")
+    assert page.status_code == 200 and b"Forecasts are unavailable for this horizon group." in page.data
+    daily = client.get("/crypto/prediction?coin=ADA&interval=1d&mode=historical&origin_myt=2026-11-20")
+    assert daily.status_code == 200 and b"Candle close 2026-11-20 08:00 MYT" in daily.data
+    assert b'name="origin_hour"' not in daily.data
+    page = client.get("/crypto/prediction?source=records")
     assert page.status_code == 200 and b'name="source" value="records"' in page.data
     assert client.get("/crypto/prediction?source=invalid").status_code == 400
     with transaction() as connection:
         assert connection.execute("SELECT COUNT(*) FROM crypto_policies").fetchone()[0] == 0
         assert connection.execute("SELECT COUNT(*) FROM job_runs WHERE asset_type='crypto'").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(("interval", "near", "excursion", "far", "hours"), [
+    ("1h", "1h", "6h", "12h", [1, 6, 12]),
+    ("1d", "1d", "7d", "30d", [24, 168, 720]),
+])
+def test_latest_and_historical_prediction_chart(interval, near, excursion, far, hours, monkeypatch, tmp_path):
+    from app import create_app
+    from routes import crypto
+    from services.crypto import prediction_grid
+
+    start = "2026-11-26 22:00" if interval == "1h" else "2026-11-26 00:00"
+    frame = pd.DataFrame({"open_time_utc": pd.date_range(start, periods=2, freq=interval, tz="UTC"),
+                          "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0})
+    near_hours, excursion_hours, far_hours = hours
+
+    def model(horizon_hours, prediction, columns=(), threshold=""):
+        target = {"p_up": "trend_direction", "p_tp": "triple_barrier"}.get(columns[0] if columns else None, "mfe")
+
+        def predict(inputs, position):
+            assert inputs["close"].tolist() == [100] and position.tolist() == [0]
+            return np.array([prediction])
+
+        return SimpleNamespace(context=1, spec={"hours": horizon_hours, "threshold": threshold,
+                                               "target": target, "frequency": interval},
+                               columns=columns, predict=predict)
+
+    monkeypatch.setattr(config, "DATABASE_PATH", tmp_path / "test.db")
+    monkeypatch.setattr(crypto, "load_release", lambda: SimpleNamespace(
+        release_id="test-release", manifest={"train_start": "2024-09-01"}))
+    monkeypatch.setattr(prediction_grid, "live_frame", lambda *args: frame)
+    monkeypatch.setattr(prediction_grid, "selected_models", lambda *args: {
+        ("log_return", near): model(near_hours, [math.log(1.1)]),
+        ("mfe", excursion): model(excursion_hours, [5.0]),
+        ("mae", excursion): model(excursion_hours, [2.0]),
+        ("trend_direction", excursion): model(excursion_hours, [0.32, 0.33, 0.35], ("p_up", "p_neutral", "p_down")),
+        ("triple_barrier", near): model(near_hours, [0.1, 0.8, 0.1], ("p_tp", "p_hold", "p_sl"), "TP 1% / SL 1%"),
+        ("triple_barrier", excursion): model(excursion_hours, [0.7, 0.2, 0.1], ("p_tp", "p_hold", "p_sl"), "TP 1% / SL 1%"),
+        ("log_return", far): model(far_hours, [math.log(0.9)]),
+        ("mae", far): model(far_hours, [float("nan")]),
+    })
+
+    client = create_app().test_client()
+    url = f"/crypto/prediction?coin=BTC&interval={interval}"
+    page = client.get(url)
+    assert page.status_code == 200
+    assert b"Log return" not in page.data
+    assert b'<strong class="positive">5.000%</strong>' in page.data
+    assert b'<strong class="negative">2.000%</strong>' in page.data
+    assert b'<strong class="negative">Down</strong>' in page.data
+    assert b'<strong>Hold</strong>' in page.data and b'<strong class="positive">Take profit</strong>' in page.data
+
+    chart = json.loads(page.data.split(b'id="market-price-data">', 1)[1].split(b"</script>", 1)[0])
+    origin = (frame.open_time_utc.iat[-1] + pd.Timedelta(interval)).tz_convert("Asia/Kuala_Lumpur").tz_localize(None)
+    assert chart["dates"][-1] == origin.isoformat()
+    assert chart["time_zone"] == "MYT"
+    overlay = chart["forecast"]
+    assert "log_return" not in overlay
+    assert overlay["mfe"][0]["price"] == pytest.approx(105)
+    assert [point["price"] for point in overlay["mae"]] == pytest.approx([98])
+    assert overlay["mfe"][0]["date"] == overlay["trend_direction"][0]["date"]
+    assert overlay["trend_direction"][0]["probabilities"] == [["Up", 0.32], ["Sideways", 0.33], ["Down", 0.35]]
+    assert [point["confidence"] for point in overlay["triple_barrier"]] == pytest.approx([0.8, 0.7])
+    scenario = overlay["scenario"]
+    if interval == "1h":
+        first, *scenario = scenario
+        assert first["phase"] == "Hold" and first["price"] == pytest.approx(100)
+        assert first["date"] == (origin + pd.Timedelta(hours=1)).isoformat()
+    assert [point["phase"] for point in scenario] == ["Take profit", f"Down by {excursion}"]
+    assert scenario[0]["price"] == pytest.approx(101)
+    assert scenario[1]["price"] == pytest.approx(99.5)  # 35% vs 70% halves the downward move.
+    assert scenario[1]["event_confidence"] == pytest.approx(0.7)
+    assert scenario[1]["trend_confidence"] == pytest.approx(0.35)
+    assert all(point["lower"] <= point["price"] <= point["upper"] for point in scenario)
+    assert "scenario_warnings" not in chart
+    assert "actual" not in chart
+
+    step = prediction_grid.STEP[interval]
+    last_open = frame.open_time_utc.iat[-1]
+    later = pd.DataFrame({"open_time_utc": [last_open + step, last_open + 3 * step],
+                          "open": [100.0, 150.0], "high": [104.0, 160.0],
+                          "low": [99.5, 149.0], "close": [103.0, 155.0], "segment_id": [1, 2]})
+    history = pd.concat([frame.assign(segment_id=1), later], ignore_index=True)
+    monkeypatch.setattr(prediction_grid, "historical_frame", lambda *args: history)
+    replay_url = f"{url}&mode=historical&origin_myt={origin:%Y-%m-%d}"
+    if interval == "1h":
+        replay_url += f"&origin_hour={origin:%H}"
+    replay = client.get(replay_url)
+    assert replay.status_code == 200 and b"Historical replay" in replay.data
+    assert b"Actual: <strong>Take profit</strong>" in replay.data
+    assert b"The dashed line shows the actual closes" in replay.data
+    replay_chart = json.loads(replay.data.split(b'id="market-price-data">', 1)[1].split(b"</script>", 1)[0])
+    assert replay_chart["dates"] == chart["dates"]
+    assert replay_chart["forecast"] == overlay
+    assert replay_chart["actual"] == [
+        {"date": origin.isoformat(), "price": 100},
+        {"date": (origin + step).isoformat(), "price": 103},
+    ]
+
+    def missing_history(*args):
+        if interval == "1d":
+            raise FileNotFoundError("No local snapshot")
+        return history.iloc[:1]
+
+    requested_close = last_open + step
+
+    def download_features(coin, frequency, end):
+        assert (coin, frequency, end) == ("BTC", interval, requested_close)
+        return frame.assign(segment_id=1)
+
+    def download_outcomes(source, symbol, frequency, start, end):
+        assert symbol == "BTCUSDT" and end > requested_close
+        if frequency == interval:
+            assert start == requested_close
+            return later
+        assert interval == "1d" and frequency == "1h"
+        return later.iloc[:0]
+
+    monkeypatch.setattr(prediction_grid, "historical_frame", missing_history)
+    monkeypatch.setattr(prediction_grid, "live_frame", download_features)
+    monkeypatch.setattr(prediction_grid, "klines", download_outcomes)
+    reconstructed = client.get(replay_url)
+    assert reconstructed.status_code == 200
+    assert b"Forecast reconstructed on request" in reconstructed.data
+    downloaded_chart = json.loads(reconstructed.data.split(b'id="market-price-data">', 1)[1].split(b"</script>", 1)[0])
+    assert downloaded_chart == replay_chart
+
+    def unavailable_outcomes(*args):
+        raise RuntimeError("Price feed unavailable")
+
+    monkeypatch.setattr(prediction_grid, "klines", unavailable_outcomes)
+    reconstructed = client.get(replay_url)
+    assert b"Some later candles could not be fetched" in reconstructed.data
+    downloaded_chart = json.loads(reconstructed.data.split(b'id="market-price-data">', 1)[1].split(b"</script>", 1)[0])
+    assert downloaded_chart["forecast"] == overlay and "actual" not in downloaded_chart
+
+
+def test_scenario_path_keeps_hold_flat_and_rejects_barrier_conflicts():
+    from services.crypto.prediction_grid import _scenario_path
+
+    origin = pd.Timestamp("2026-12-01T00:00:00Z")
+    base = {
+        "mae": {"value": 2.0, "hours": 7 * 24},
+        "trend_direction": {"label": "Up", "confidence": 0.8},
+        "triple_barrier": {"label": "Hold", "confidence": 0.5, "threshold": "TP 1% / SL 1%"},
+    }
+    points, warnings = _scenario_path(100, origin, "1d", {"7d": {**base, "mfe": {"value": 5.0, "hours": 7 * 24}}})
+    assert not warnings
+    assert points[0]["phase"] == "Hold" and points[0]["price"] == pytest.approx(100)
+    assert points[1]["phase"] == "Up by 7d" and 100 < points[1]["price"] <= 105
+
+    conflict = {**base, "triple_barrier": {**base["triple_barrier"], "label": "Take profit"}}
+    points, warnings = _scenario_path(100, origin, "1d", {"7d": {**conflict, "mfe": {"value": 0.5, "hours": 7 * 24}}})
+    assert not points
+    assert warnings == ["7d: take-profit prediction exceeds the MFE bound."]
+
+
+@pytest.mark.parametrize(("label", "price"), [("Take profit", 101), ("Hold", 100), ("Stop loss", 99)])
+def test_scenario_path_uses_independent_1h_barrier_and_3h_trend(label, price):
+    from services.crypto.prediction_grid import _scenario_path
+
+    origin = pd.Timestamp("2026-12-06T00:00:00Z")
+    hold = {"label": "Hold", "confidence": 0.393, "threshold": "TP 1% / SL 1%"}
+    forecasts = {
+        "1h": {"triple_barrier": {**hold, "label": label}},
+        "3h": {"mfe": {"value": 2, "hours": 3}, "mae": {"value": 1, "hours": 3},
+               "trend_direction": {"label": "Up", "confidence": 0.355}},
+        "6h": {"mfe": {"value": 3, "hours": 6}, "mae": {"value": 2, "hours": 6},
+               "trend_direction": {"label": "Down", "confidence": 0.339}, "triple_barrier": hold},
+    }
+    points, warnings = _scenario_path(100, origin, "1h", forecasts)
+    assert not warnings
+    at_one, at_three, hold_point, at_six = points
+    assert at_one["date"] == (origin + pd.Timedelta(hours=1)).isoformat()
+    assert at_one["phase"] == label and at_one["price"] == pytest.approx(price)
+    assert "trend" not in at_one and "lower" not in at_one
+    assert at_three["date"] == (origin + pd.Timedelta(hours=3)).isoformat()
+    assert at_three["phase"] == "Up by 3h" and at_three["price"] == pytest.approx(100.44375)
+    assert at_three["trend_confidence"] == pytest.approx(0.355) and "event" not in at_three
+    assert hold_point["phase"] == "Hold" and hold_point["price"] == at_three["price"]
+    assert at_six["phase"] == "Down by 6h" and at_six["lower"] <= at_six["price"] < 100
+
+    if label == "Take profit":
+        forecasts["3h"]["mfe"]["value"] = 0.5
+        points, warnings = _scenario_path(100, origin, "1h", forecasts)
+        assert points[0]["price"] == pytest.approx(101)
+        assert points[1]["break_before"] and 100 < points[1]["price"] <= 100.5
+        assert "1h barrier point lies outside" in warnings[0]

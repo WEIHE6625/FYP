@@ -1,5 +1,5 @@
+{% from "chart_controls.html" import reset_view, chart_instructions %}
 <form class="filters panel" method="get">
-    <input type="hidden" name="source" value="records">
     <input type="hidden" name="source" value="records">
     <label>
         Strategy / seed / run
@@ -39,13 +39,13 @@
             <h2>Portfolio performance</h2>
             {% if valuations %}
                 <div class="heading-actions">
-                    <button type="button" class="secondary reset-chart" data-reset-chart="crypto-run" hidden>Reset view</button>
+                    {{ reset_view('crypto-run') }}
                     <a class="button secondary" href="{{ url_for('crypto.export', kind='valuations', run_id=run.run_id) }}">Valuations CSV</a>
                 </div>
             {% endif %}
         </div>
         {% if valuations %}
-            <p class="small muted">Scroll to zoom · Drag or Shift + scroll to pan when zoomed in</p>
+            {{ chart_instructions(linked=true) }}
             <div id="crypto-equity-chart" class="chart"></div>
             <div id="crypto-drawdown-chart" class="chart"></div>
             <script type="application/json" id="crypto-run-data">{{ valuations|tojson }}</script>

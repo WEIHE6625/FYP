@@ -82,13 +82,15 @@ The theme toggle is at the top right. Tables scroll horizontally when necessary.
 | Stock prediction | Historical or latest saved return forecasts and input-window details |
 | Stock portfolio | Virtual funds, holdings, allocation preview, manual and monthly decisions |
 | Stock backtesting | Automatic backtesting and interactive historical portfolio simulation vs SPY and equal weight |
-| Crypto prices | Imported completed hourly/daily Binance candles |
-| Crypto prediction | Live forecasts from a local release or imported forecasts |
+| Crypto prices | Completed hourly/daily Binance spot candles in the local database |
+| Crypto prediction | Latest forecasts and historical replay, grouped by hourly or daily horizons |
 | Crypto portfolio | Local PPO paper portfolios or imported strategy/seed runs |
 | Crypto backtesting | Local holdout replay or imported historical replay runs |
 | Data & model status | Market coverage, model status, stock scheduler and asset-specific job history |
 
-Prediction, portfolio and backtesting open on **Imported records** by default. Choose **Local PPO release** to use the exported model and policy artifacts. Crypto prices displays imported candles.
+Crypto prediction opens on the grouped local-release view. Portfolio and backtesting open on **Imported records** by default and offer a **Local PPO release** view. Crypto prices reads the saved Binance spot candle cache.
+
+Stock and crypto use the same sidebar, theme, price-chart controls and linked performance charts. Crypto Prices and grouped Crypto Prediction display Malaysia time (MYT). Binance candle boundaries and database timestamps use UTC. Prices and balances are in USDT. Imported crypto records and local PPO portfolios use their own tables in the same SQLite file as the stock account. Portfolio pages read saved values. The crypto CLI handles updates.
 
 ### Stock historical forecast
 
@@ -129,7 +131,8 @@ The current account uses the 126-session signal, monthly + manual Maximum Sharpe
 
 Place the exported release directory under `models/crypto/releases/<release_id>/`. Keep its files and checksum manifest together. Set `CRYPTO_RELEASE` in `.env` to select a specific directory. The app uses the newest release by default.
 
-- **Prediction** uses the latest completed candles to run the selected coin, target and horizon. The page shows the model details, forecast and any missing inputs. Live inputs are fetched on demand.
+- **Prediction** uses the latest completed candle to run the release's selected model for each supported target and horizon. Select the cryptocurrency and **Hourly** or **Daily**. Each target has a timeline of its configured horizons. Classification timelines show the most likely class. The historical replay table includes model names and validation scores alongside predictions and actuals. Live inputs are fetched on demand.
+- **Historical forecasts** expands to a Malaysia-time candle-close picker. Choose an hourly close at the top of an hour or pick a daily date to use that day's 8:00 AM MYT close. The app runs the frozen models on local features through that candle and displays actual outcomes from subsequent candles. Actuals are pending until the horizon ends and unavailable when the required local candles or class calibration are missing. The installed trend calibration was recovered from archived experiment reports and checked against the exported model hashes.
 - **Portfolio** displays the latest saved local PPO paper portfolios. The benchmark and each strategy/seed have separate virtual holdings in `crypto_policies`, `crypto_equity` and `crypto_policy_fills`. Run `python -m scripts.update_crypto` to process completed hours. Opening the portfolio page is read-only.
 - **Backtesting** replays the policies over the date range supplied by the release. The backtest uses a separate simulation.
 
@@ -220,7 +223,17 @@ Get-Content .\logs\jobs.log -Tail 20
 
 ### Crypto automation
 
-`run_crypto_jobs.bat` and `python -m scripts.crypto_jobs` are separate entry points. They fail closed when `CRYPTO_ADAPTER_MODULE` is unset. Do not register a crypto scheduled task yet. Hourly decision timing, recovery of missed hours, retry and retraining rules are TBD. The partner must complete and verify the adapter before approving those settings. Both workflows log to shared `job_runs` with separate asset keys and lock files. SQLite still serializes writes; keep crypto persistence transactions short.
+**Binance price refresh.** Run `python -m scripts.update_crypto_prices` to populate the price chart for BTCUSDT, ETHUSDT and ADAUSDT. The first run loads up to 2,000 completed candles per symbol and interval. Later runs fetch newer candles, including missed candles within that window. Hourly and daily periods are recorded independently in `job_runs`. A successful period is skipped on subsequent calls. A failed refresh preserves saved prices and can retry.
+
+On Windows, register the separate price-only task from the project folder:
+
+```powershell
+.\scripts\register_crypto_price_task.ps1
+```
+
+The task runs at two minutes past every hour and at sign-in. Daily candles are fetched once per UTC day, normally at 08:02 Malaysia time. The task runs while the Windows user is signed in and can run with Flask closed. Use `-PythonPath` if the app uses a virtual environment outside the project. The job writes completed candles to the same `DATABASE_PATH` used by Flask. The prices page reads that cache whenever it is opened or reloaded.
+
+**Adapter and PPO.** `run_crypto_jobs.bat` and `python -m scripts.crypto_jobs` run the separate, optional adapter when `CRYPTO_ADAPTER_MODULE` is configured. Adapter scheduling, decision timing and recovery rules are pending. The price task uses public data and has no adapter, PPO or credential dependency.
 
 ## 6. GitHub collaboration
 

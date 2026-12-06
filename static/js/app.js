@@ -36,7 +36,7 @@ function isZoomed(group) {
 }
 
 // A chart group shares one date range, including equity and drawdown panels.
-function chartGroup(name, dates, pad = 0, minimumSpan = day * 2) {
+function chartGroup(name, dates, pad = 0, minimumSpan = day * 2, initialRange = null) {
     const times = dates.map(dateValue).filter(Number.isFinite);
     if (!times.length) return null;
     const first = Math.min(...times);
@@ -46,6 +46,7 @@ function chartGroup(name, dates, pad = 0, minimumSpan = day * 2) {
     let group = chartGroups.get(name);
     if (!group) {
         group = {bounds, minimumSpan, range: [...bounds], charts: new Map(), busy: false, pending: false, frame: null};
+        if (initialRange) group.range = boundedRange(group, initialRange);
         chartGroups.set(name, group);
     }
     return group;
@@ -55,6 +56,7 @@ function chartGroup(name, dates, pad = 0, minimumSpan = day * 2) {
 function visibleYRange(traces, range) {
     const values = [];
     for (const trace of traces) {
+        if (trace.yaxis && trace.yaxis !== "y") continue;
         const xs = trace.x.map(dateValue);
         const candle = trace.type === "candlestick";
         const ys = candle ? trace.close : trace.y;
@@ -102,10 +104,10 @@ async function applyViewport(name, group) {
     group.busy = true;
     const range = [...group.range];
     try {
-        await Promise.all([...group.charts.entries()].map(([element, traces]) => {
+        await Promise.all([...group.charts.entries()].map(([element, {traces, fixedYRange}]) => {
             if (!element.layout) return Promise.resolve();
             const changes = {"xaxis.range": range.map(plotDate), "xaxis.autorange": false, dragmode: isZoomed(group) ? "pan" : false};
-            const yRange = visibleYRange(traces, range);
+            const yRange = fixedYRange || visibleYRange(traces, range);
             if (yRange) changes["yaxis.range"] = yRange;
             return Plotly.relayout(element, changes);
         }));
@@ -174,6 +176,12 @@ function chartLayout(height, yTitle, legend = true) {
     };
 }
 
+function utcChartLayout(height, yTitle, legend = true) {
+    const layout = chartLayout(height, yTitle, legend);
+    layout.xaxis.title.text = "Time (UTC)";
+    return layout;
+}
+
 async function renderChart(id, traces, layout, name, group) {
     const element = document.getElementById(id);
     if (!element || !group) return;
@@ -184,15 +192,89 @@ async function renderChart(id, traces, layout, name, group) {
     layout.xaxis.range = group.range.map(plotDate);
     layout.xaxis.autorange = false;
     layout.dragmode = isZoomed(group) ? "pan" : false;
-    const yRange = visibleYRange(traces, group.range);
+    const fixedYRange = layout.yaxis.range;
+    const yRange = fixedYRange || visibleYRange(traces, group.range);
     if (yRange) layout.yaxis.range = yRange;
     await Plotly.react(element, traces, layout, {responsive: true, displaylogo: false, displayModeBar: false, scrollZoom: false, doubleClick: false});
-    group.charts.set(element, traces);
+    group.charts.set(element, {traces, fixedYRange});
     bindChart(element, name, group);
     updateResetButtons(name, group);
 }
 
-// Display observed close or OHLC, with the forecast endpoint only when present.
+function addPriceForecast(data, traces, layout, accent) {
+    const origin = data.dates.at(-1);
+    const close = data.close.at(-1);
+    const style = getComputedStyle(root);
+    const colors = Object.fromEntries(["positive", "negative", "muted"].map(tone => [tone, style.getPropertyValue(`--${tone}`).trim()]));
+    const levels = [
+        {target: "mfe", name: "MFE", color: colors.positive, fill: "rgba(52,132,94,0.16)"},
+        {target: "mae", name: "MAE", color: colors.negative, fill: "rgba(181,78,78,0.16)"}
+    ];
+    for (const {target, name, color, dash, fill} of levels) {
+        const points = data.forecast[target];
+        if (!points?.length) continue;
+        const x = [origin, ...points.map(point => point.date)];
+        if (fill) {
+            traces.push({x, y: x.map(() => close), type: "scatter", mode: "lines", line: {width: 0},
+                         showlegend: false, hoverinfo: "skip"});
+        }
+        traces.push({x, y: [close, ...points.map(point => point.price)], type: "scatter", mode: "lines+markers", name,
+                     line: {color, dash, width: 2}, marker: {size: [0, ...points.map(() => 6)]},
+                     ...(fill && {fill: "tonexty", fillcolor: fill}),
+                     customdata: ["Last close", ...points.map(point => `${point.horizon} · ${point.change}`)],
+                     hovertemplate: `%{customdata}<br>%{x|%b %d %H:%M} ${data.time_zone}<br>%{y:,.2f} USDT<extra>${name}</extra>`});
+    }
+
+    const percent = value => `${(value * 100).toFixed(1)}%`;
+    const scenario = data.forecast.scenario;
+    if (scenario?.length) {
+        // A gap marks incompatible model outputs without hiding either endpoint.
+        const path = scenario.flatMap(point => point.break_before ? [{date: point.date, price: null}, point] : [point]);
+        const hover = path.map(point => point.price === null ? "" : [
+            `${point.horizon} · ${point.phase}`,
+            point.event ? `TP/Hold/SL: ${point.event} (${percent(point.event_confidence)})` : "TP/Hold/SL: unavailable at this horizon",
+            point.trend && `Trend: ${point.trend} (${percent(point.trend_confidence)})`,
+            point.lower != null && `MFE/MAE bounds: ${Number(point.lower).toFixed(2)}–${Number(point.upper).toFixed(2)} USDT`
+        ].filter(Boolean).join("<br>"));
+        traces.push({
+            x: [origin, ...path.map(point => point.date)], y: [close, ...path.map(point => point.price)],
+            type: "scatter", mode: "lines+markers", name: "Model-implied scenario",
+            line: {color: accent, width: 3}, marker: {size: [0, ...path.map(() => 7)]}, connectgaps: false,
+            hovertext: ["Forecast origin", ...hover],
+            hovertemplate: `%{hovertext}<br>%{x|%b %d %H:%M} ${data.time_zone}<br>%{y:,.2f} USDT<extra>Scenario</extra>`
+        });
+    }
+
+    const classifiers = [
+        {target: "trend_direction", name: "Trend direction", symbol: "circle", row: 2.4},
+        {target: "triple_barrier", name: "TP / Hold / SL", symbol: "diamond", row: 0.5}
+    ];
+    const abbreviations = {"Take profit": "TP", "Stop loss": "SL"};
+    for (const {target, name, symbol, row} of classifiers) {
+        const points = data.forecast[target];
+        if (!points?.length) continue;
+        // Classification points share target times with the price chart and use their own vertical space.
+        traces.push({x: points.map(point => point.date), y: points.map((_, i) => row + (i % 2) * 0.5), yaxis: "y2",
+                     type: "scatter", mode: "markers+text", name, cliponaxis: false,
+                     marker: {color: points.map(point => colors[point.tone || "muted"]), symbol, size: 8},
+                     text: points.map(point => `${abbreviations[point.label] || point.label}<br>${percent(point.confidence)}`),
+                     textposition: "top center", textfont: {size: 10},
+                     hovertext: points.map(point => [`${point.horizon} · ${point.date.replace("T", " ").slice(0, 16)} ${data.time_zone}`,
+                         ...point.probabilities.map(([label, value]) => `${label} ${percent(value)}`)].join("<br>")),
+                     hovertemplate: `%{hovertext}<extra>${name}</extra>`});
+    }
+    if (traces.some(trace => trace.yaxis === "y2")) {
+        layout.height = 550;
+        layout.yaxis.domain = [0, 0.70];
+        layout.yaxis2 = {domain: [0.73, 1], range: [0, 4], anchor: "x", visible: false, fixedrange: true};
+    }
+    layout.hovermode = "closest";
+    layout.legend.y = -0.19;
+    layout.shapes = [{type: "line", xref: "x", yref: "paper", x0: origin, x1: origin, y0: 0, y1: 1,
+                      line: {color: accent, width: 1, dash: "dot"}, layer: "below"}];
+}
+
+// Display observed close or OHLC and the applicable forecast overlays.
 function drawPrice() {
     const forecast = readData("price-data");
     const market = readData("market-price-data");
@@ -212,8 +294,19 @@ function drawPrice() {
         traces.push({x: [data.origin, data.target], y: [data.excursion ? data.predicted_price : data.origin_price, data.predicted_price], type: "scatter", mode: "lines+markers", name: guideName, line: {color: accent, dash: "dash", width: 2}, marker: {size: 7}, hovertemplate: `%{x}<br>%{y:.2f} ${currency}<extra>${guideName}</extra>`});
     }
     const layout = chartLayout(460, adjusted ? `Adjusted price (${currency})` : `Price (${currency})`);
-    if (currency === "USDT") layout.xaxis.title.text = "Time (UTC)";
-    const group = chartGroup("price", forecast ? [...data.dates, data.target] : data.dates, interval / 2, interval * 2);
+    if (currency === "USDT") layout.xaxis.title.text = `Time (${data.time_zone || "UTC"})`;
+    const targetDates = Object.values(data.forecast || {}).flatMap(points => points.map(point => point.date));
+    const initialRange = targetDates.length
+        ? [dateValue(data.dates.at(-1)) - 10 * interval, Math.max(...targetDates.map(dateValue)) + interval / 2]
+        : null;
+    const group = chartGroup("price", [...data.dates, ...(forecast ? [data.target] : targetDates)], interval / 2, interval * 2, initialRange);
+    if (data.actual?.length) {
+        traces.push({x: data.actual.map(point => point.date), y: data.actual.map(point => point.price),
+                     type: "scatter", mode: "lines+markers", name: "Actual closes after forecast",
+                     line: {color: dark ? "#d5dbe0" : "#353e48", dash: "dash", width: 2}, marker: {size: 4},
+                     hovertemplate: `%{x|%b %d %H:%M} ${data.time_zone}<br>%{y:,.2f} ${currency}<extra>Actual close</extra>`});
+    }
+    if (targetDates.length) addPriceForecast(data, traces, layout, accent);
     if (forecast) {
         layout.shapes = [
             {type: "rect", xref: "x", yref: "paper", x0: data.origin, x1: data.target, y0: 0, y1: 1, fillcolor: dark ? "rgba(138,187,211,.09)" : "rgba(36,91,120,.08)", line: {width: 0}, layer: "below"},
@@ -237,8 +330,8 @@ function drawCharts() {
     if (cryptoRun && cryptoRun.length) {
         const dates = cryptoRun.map(row => row.valued_at);
         const group = chartGroup("crypto-run", dates, 0, 7200000);
-        renderChart("crypto-equity-chart", [{x: dates, y: cryptoRun.map(row => row.equity), type: "scatter", mode: "lines+markers", name: "Equity", line: {color: accent, width: 2}}], {...chartLayout(360, "Equity (USDT)"), xaxis: {...chartLayout(360, "Equity (USDT)").xaxis, title: {text: "Time (UTC)", standoff: 17}}}, "crypto-run", group);
-        renderChart("crypto-drawdown-chart", [{x: dates, y: cryptoRun.map(row => row.drawdown_pct), type: "scatter", mode: "lines+markers", name: "Drawdown", line: {color: "#b54e4e"}}], {...chartLayout(250, "Drawdown (%)", false), xaxis: {...chartLayout(250, "Drawdown (%)", false).xaxis, title: {text: "Time (UTC)", standoff: 17}}}, "crypto-run", group);
+        renderChart("crypto-equity-chart", [{x: dates, y: cryptoRun.map(row => row.equity), type: "scatter", mode: "lines+markers", name: "Equity", line: {color: accent, width: 2}}], utcChartLayout(360, "Equity (USDT)"), "crypto-run", group);
+        renderChart("crypto-drawdown-chart", [{x: dates, y: cryptoRun.map(row => row.drawdown_pct), type: "scatter", mode: "lines+markers", name: "Drawdown", line: {color: "#b54e4e"}}], utcChartLayout(250, "Drawdown (%)", false), "crypto-run", group);
     }
     if (equity && equity.length === 1) {
         const row = equity[0];
@@ -275,39 +368,43 @@ function drawCryptoCharts() {
     const backtest = readData("crypto-backtest-data");
     if (backtest) {
         const x = backtest.times;
-        renderChart("crypto-equity-chart", backtest.series.map(s => ({x, y: s.equity, type: "scatter", mode: "lines", name: `${s.strategy} ${s.label}`, line: {color: STRATEGY_COLORS[s.strategy], width: s.strategy === "B1" ? 2.5 : 1.8, dash: s.strategy === "B1" ? "dash" : "solid"}})), chartLayout(380, "Mean equity (USDT)"));
-        renderChart("crypto-drawdown-chart", backtest.series.map(s => ({x, y: s.drawdown, type: "scatter", mode: "lines", name: s.strategy, showlegend: false, line: {color: STRATEGY_COLORS[s.strategy], width: 1.2}})), chartLayout(200, "Drawdown (%)"));
-        if (backtest.prices) renderChart("crypto-price-chart", Object.entries(backtest.prices).map(([coin, y]) => ({x, y, type: "scatter", mode: "lines", name: coin, line: {color: COIN_COLORS[coin], width: 1.5}})), chartLayout(200, "Price index (start = 100)"));
+        const name = "crypto-performance";
+        const group = chartGroup(name, x, 0, 7200000);
+        renderChart("crypto-equity-chart", backtest.series.map(s => ({x, y: s.equity, type: "scatter", mode: "lines", name: `${s.strategy} ${s.label}`, line: {color: STRATEGY_COLORS[s.strategy], width: s.strategy === "B1" ? 2.5 : 1.8, dash: s.strategy === "B1" ? "dash" : "solid"}})), utcChartLayout(380, "Mean equity (USDT)"), name, group);
+        renderChart("crypto-drawdown-chart", backtest.series.map(s => ({x, y: s.drawdown, type: "scatter", mode: "lines", name: s.strategy, showlegend: false, line: {color: STRATEGY_COLORS[s.strategy], width: 1.2}})), utcChartLayout(250, "Drawdown (%)", false), name, group);
+        if (backtest.prices) renderChart("crypto-price-chart", Object.entries(backtest.prices).map(([coin, y]) => ({x, y, type: "scatter", mode: "lines", name: coin, line: {color: COIN_COLORS[coin], width: 1.5}})), utcChartLayout(250, "Price index (start = 100)"), name, group);
     }
 
     const detail = readData("crypto-detail-data");
     if (detail) {
         const x = detail.times;
+        const name = "crypto-detail";
+        const group = chartGroup(name, x, 0, 7200000);
         const equityTraces = [{x, y: detail.net, type: "scatter", mode: "lines", name: "Net of costs", line: {color: "#245b78", width: 2}}];
         if (detail.gross) equityTraces.push({x, y: detail.gross, type: "scatter", mode: "lines", name: "Same actions, no costs", line: {color: "#84919b", width: 1.5, dash: "dot"}});
-        renderChart("crypto-detail-equity", equityTraces, chartLayout(220, "Equity (USDT)"));
-        const layout = chartLayout(300, "Share of equity (%)");
+        renderChart("crypto-detail-equity", equityTraces, utcChartLayout(250, "Equity (USDT)"), name, group);
+        const layout = utcChartLayout(300, "Share of equity (%)");
         layout.yaxis.range = [0, 100];
-        renderChart("crypto-detail-weights", Object.entries(detail.weights).map(([name, y]) => ({x, y, type: "scatter", mode: "lines", stackgroup: "weights", name: name === "cash" ? "Cash" : name, line: {width: 0.5, color: COIN_COLORS[name]}})), layout);
+        renderChart("crypto-detail-weights", Object.entries(detail.weights).map(([asset, y]) => ({x, y, type: "scatter", mode: "lines", stackgroup: "weights", name: asset === "cash" ? "Cash" : asset, line: {width: 0.5, color: COIN_COLORS[asset]}})), layout, name, group);
     }
 
     const forecast = readData("crypto-forecast-data");
     if (forecast) {
-        const dark = root.dataset.bsTheme === "dark";
-        const p = forecast.price;
-        const priceTraces = [{x: p.times, y: p.close, type: "scatter", mode: "lines", name: "Close", line: {color: dark ? "#d5dbe0" : "#353e48", width: 1.5}}];
-        (p.levels || []).forEach(level => priceTraces.push({x: [p.made_at, p.target_time], y: [p.origin_close, level.value], type: "scatter", mode: "lines+markers", name: level.name, line: {color: "#245b78", width: 2, dash: "dash"}, marker: {size: [0, 8]}}));
-        const priceLayout = chartLayout(320, "Price (USDT)");
-        priceLayout.shapes = [{type: "rect", xref: "x", yref: "paper", x0: p.made_at, x1: p.target_time, y0: 0, y1: 1, fillcolor: "#245b78", opacity: 0.08, line: {width: 0}}];
-        renderChart("crypto-forecast-price", priceTraces, priceLayout);
         const x = forecast.chart.times;
+        const name = "crypto-forecast";
+        const group = chartGroup(name, x, 0, forecast.interval_ms * 2);
         const traces = forecast.regression
             ? [{x, y: forecast.chart.actual, type: "scatter", mode: "lines", name: "Actual (once the horizon has passed)", line: {color: "#84919b", width: 1.2}},
                {x, y: forecast.chart.predicted, type: "scatter", mode: "lines", name: "Predicted", line: {color: "#245b78", width: 1.8}}]
             : Object.entries(forecast.chart.classes).map(([name, y], i) => ({x, y, type: "scatter", mode: "lines", stackgroup: "p", name, line: {width: 0.5, color: ["#34845e", "#a8a6a0", "#b54e4e"][i % 3]}}));
-        const trackLayout = chartLayout(300, forecast.regression ? `Value (${forecast.unit})` : "Probability");
-        trackLayout.yaxis.tickformat = forecast.unit === "log units" ? ".4f" : ",.2f";
-        renderChart("crypto-forecast-chart", traces, trackLayout);
+        const trackLayout = utcChartLayout(300, forecast.regression ? `Value (${forecast.unit})` : "Probability");
+        if (forecast.regression) {
+            trackLayout.yaxis.tickformat = forecast.unit === "log units" ? ".4f" : ",.2f";
+        } else {
+            trackLayout.yaxis.range = [0, 1];
+            trackLayout.yaxis.tickformat = ".0%";
+        }
+        renderChart("crypto-forecast-chart", traces, trackLayout, name, group);
     }
 }
 

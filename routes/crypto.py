@@ -11,14 +11,37 @@ import config
 from database.connection import transaction
 from services.crypto.backtest import LABELS, policy_detail, run_backtest
 from services.crypto.bundle import load_release
-from services.crypto.forecasts import forecast_options, forecast_view as release_forecast_view
 from services.crypto.integration import integration_status
+from services.crypto.market_prices import period_end
+from services.crypto.prediction_grid import HORIZONS, eligible_targets, forecast_grid
 from services.crypto.records import forecast_view, forecasts, model_options, prices, run_records
 
 routes = Blueprint("crypto", __name__, url_prefix="/crypto")
-TARGETS = {"log_return": "Log return", "mfe": "Maximum favourable excursion", "mae": "Maximum adverse excursion", "triple_barrier": "TP / Hold / SL", "trend_direction": "Trend direction"}
+TARGETS = {"mfe": "Maximum favourable excursion", "mae": "Maximum adverse excursion", "triple_barrier": "TP / Hold / SL", "trend_direction": "Trend direction"}
 
 RELEASE_ERRORS = (ValueError, OSError, KeyError, RuntimeError)
+MALAYSIA_TZ = "Asia/Kuala_Lumpur"
+
+
+def malaysia_chart(chart: dict) -> dict:
+    # Plotly uses wall-clock coordinates for the displayed dates and linked zoom.
+    dates = pd.to_datetime(chart["dates"], utc=True).tz_convert(MALAYSIA_TZ)
+    local = {**chart, "dates": dates.strftime("%Y-%m-%dT%H:%M:%S").tolist(), "time_zone": "MYT"}
+
+    def local_points(points):
+        return [
+            {**point, "date": pd.Timestamp(point["date"]).tz_convert(MALAYSIA_TZ).strftime("%Y-%m-%dT%H:%M:%S")}
+            for point in points
+        ]
+
+    if chart.get("forecast"):
+        local["forecast"] = {
+            target: local_points(points)
+            for target, points in chart["forecast"].items()
+        }
+    if chart.get("actual"):
+        local["actual"] = local_points(chart["actual"])
+    return local
 
 
 def crypto_source(*record_args: str) -> str:
@@ -38,7 +61,7 @@ def crypto_source(*record_args: str) -> str:
 def selection() -> tuple[str, str]:
 
     symbol = request.args.get("symbol", config.CRYPTO_SYMBOLS[0])
-    target = request.args.get("target", "log_return")
+    target = request.args.get("target", "mfe")
     if symbol not in config.CRYPTO_SYMBOLS or target not in TARGETS:
         abort(400)
 
@@ -56,14 +79,21 @@ def market_prices() -> str:
     with transaction() as connection:
         chart = prices(connection, symbol, interval)
 
-    return render_template("crypto_prices.html", symbols=config.CRYPTO_SYMBOLS, symbol=symbol, interval=interval, chart=chart, status=integration_status())
+    expected = period_end(interval, pd.Timestamp.now(tz="UTC"))
+    stale = chart is not None and pd.Timestamp(chart["last_close_at"]) < expected
+    closed_at = pd.Timestamp(chart["last_close_at"]).tz_convert(MALAYSIA_TZ) if chart is not None else None
+    return render_template("crypto_prices.html", symbols=config.CRYPTO_SYMBOLS, symbol=symbol,
+                           interval=interval, chart=malaysia_chart(chart) if chart is not None else None,
+                           closed_at=closed_at, stale=stale)
 
 
 @routes.get("/prediction")
 def prediction() -> str:
 
-    source = crypto_source("symbol", "model_id", "mode", "origin")
-    if source == "release":
+    source = request.args.get("source")
+    if source not in (None, "release", "records"):
+        abort(400, "Unknown crypto data source.")
+    if source != "records" and "model_id" not in request.args:
         return release_prediction()
 
     symbol, target = selection()
@@ -87,7 +117,7 @@ def prediction() -> str:
         history = forecasts(connection, model_id, mode, origin) if model else []
         view = forecast_view(connection, model, history[0]) if history else {}
 
-    return render_template("crypto_prediction.html", source=source, symbols=config.CRYPTO_SYMBOLS, targets=TARGETS, symbol=symbol, target=target, models=models, model=model, history=history, mode=mode, origin=origin, metrics=json.loads(model["metrics_json"]) if model else {}, status=integration_status(), view=view)
+    return render_template("crypto_prediction.html", source="records", symbols=config.CRYPTO_SYMBOLS, targets=TARGETS, symbol=symbol, target=target, models=models, model=model, history=history, mode=mode, origin=origin, metrics=json.loads(model["metrics_json"]) if model else {}, status=integration_status(), view=view)
 
 
 @routes.get("/portfolio")
@@ -140,27 +170,62 @@ def export(kind: str) -> Response:
     return Response(buffer.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f"attachment; filename=crypto_{kind}.csv"})
 
 
-# Live forecasts: the best model for each coin, target and horizon, run on the latest completed candle.
+# Group the release's exported validation winners over one UTC origin.
 def release_prediction() -> str:
 
-    release, view, options, error = None, None, {}, None
-    coin, target, horizon = request.args.get("coin", "BTC"), request.args.get("target", "log_return"), request.args.get("horizon", "")
-
+    coin = request.args.get("coin") or request.args.get("symbol", "BTC")
+    coin = coin.removesuffix("USDT")
+    legacy_horizon = request.args.get("horizon", "")
+    interval = request.args.get("interval", "1d" if legacy_horizon.endswith("d") else "1h")
+    if coin + "USDT" not in config.CRYPTO_SYMBOLS or interval not in HORIZONS:
+        abort(400, "Unsupported cryptocurrency or horizon group.")
+    origin_text = request.args.get("origin_myt", "")
+    origin_hour = request.args.get("origin_hour")
+    legacy_origin = request.args.get("origin", "")
+    historical = request.args.get("mode") == "historical"
+    error, view, release, closed_at = None, None, None, None
     try:
+        origin = None
+        if historical:
+            if origin_text:
+                if interval == "1d":
+                    local_close = pd.Timestamp(datetime.strptime(origin_text, "%Y-%m-%d")) + pd.Timedelta(hours=8)
+                elif origin_hour is not None:
+                    if origin_hour not in {f"{hour:02d}" for hour in range(24)}:
+                        raise ValueError("Choose an hour between 00:00 and 23:00 MYT.")
+                    local_close = pd.Timestamp(datetime.strptime(origin_text, "%Y-%m-%d")) + pd.Timedelta(hours=int(origin_hour))
+                else:
+                    # Older links provide the date and time in one parameter.
+                    local_close = pd.Timestamp(origin_text)
+                if local_close.tzinfo is not None:
+                    raise ValueError("Enter the Malaysia date and time shown by the picker.")
+                origin = local_close.tz_localize(MALAYSIA_TZ).tz_convert("UTC")
+            elif legacy_origin:
+                origin = pd.to_datetime(legacy_origin, utc=True)
+            else:
+                raise ValueError("Choose a historical candle close in Malaysia time.")
+            if pd.isna(origin) or origin != origin.floor(interval):
+                raise ValueError("Choose an hourly candle close or an 8:00 AM daily close in Malaysia time.")
+            origin_text = origin.tz_convert(MALAYSIA_TZ).strftime("%Y-%m-%dT%H:%M")
+            origin_hour = origin_text[11:13]
         release = load_release()
-        options = forecast_options(release)
-        if not options:
-            raise ValueError("This release contains no forecasting models.")
-        # Keep each choice valid for the one before it: only combinations with a model are offered.
-        coin = coin if coin in options else next(iter(options))
-        target = target if target in options[coin] else next(iter(options[coin]))
-        horizons = [item["horizon"] for item in options[coin][target]]
-        horizon = horizon if horizon in horizons else horizons[0]
-        view = release_forecast_view(coin, target, horizon)
+        view = forecast_grid(release, coin, interval, origin)
+        if view["origin"] is not None:
+            closed_at = view["origin"].tz_convert(MALAYSIA_TZ)
+        if view.get("price_chart"):
+            view["price_chart"] = malaysia_chart(view["price_chart"])
     except RELEASE_ERRORS as exception:
         error = str(exception)
 
-    return render_template("crypto_release_prediction.html", source="release", release=release.manifest if release else None, view=view, options=options, targets=TARGETS, coin=coin, target=target, horizon=horizon, error=error)
+    return render_template(
+        "crypto_prediction_grouped.html", source="release", release=release, view=view,
+        coins=[symbol.removesuffix("USDT") for symbol in config.CRYPTO_SYMBOLS],
+        targets={"mfe": "MFE", "mae": "MAE", "triple_barrier": "TP / Hold / SL",
+                 "trend_direction": "Trend direction"},
+        horizons=HORIZONS[interval], eligible={h: eligible_targets(h) for h in HORIZONS[interval]},
+        coin=coin, interval=interval, historical=historical, origin_text=origin_text,
+        origin_hour=origin_hour, closed_at=closed_at, error=error,
+    )
 
 
 # Replay every saved PPO policy over the holdout; never touches the paper account.

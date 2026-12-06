@@ -756,6 +756,55 @@ dialog::backdrop {
     grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.forecast-timeline {
+    display: grid;
+    grid-template-columns: minmax(8.5rem, 11rem) minmax(0, 1fr);
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.85rem 0;
+    border-top: 1px solid var(--line);
+}
+
+.forecast-timeline h3 {
+    margin: 0;
+}
+
+.forecast-steps {
+    --step-gap: clamp(1.15rem, 3vw, 2.5rem);
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--step-gap);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.forecast-steps li {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 0.25rem;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.forecast-arrow {
+    position: absolute;
+    inset-inline-start: calc(-1 * var(--step-gap));
+    inline-size: var(--step-gap);
+    color: var(--secondary);
+    text-align: center;
+    pointer-events: none;
+}
+
+@media (max-width: 720px) {
+    .forecast-timeline {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
 @media (max-width: 720px) {
     .stat-grid.three {
         grid-template-columns: 1fr;

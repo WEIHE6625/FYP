@@ -115,17 +115,28 @@ def forecast_view(coin: str, target: str, horizon: str, release_id: str | None =
             "missing_inputs": sorted(inputs.index[inputs.isna()]), "input_count": len(model.predictors), "fetched_at": fetched_at(coin, frequency)}
     times = frame.open_time_utc.iloc[positions] + step
     window = frame.iloc[-PRICE_WINDOW[frequency]:]
-    price = {"times": _iso(window.open_time_utc + step), "close": window.close.round(6).tolist(), "made_at": _iso([made_at])[0], "target_time": _iso([view["target_time"]])[0], "origin_close": close}
+    price = {
+        "dates": _iso(window.open_time_utc + step),
+        **{field: window[field].tolist() for field in ("open", "high", "low", "close")},
+        "currency": "USDT",
+        "interval_ms": int(step / pd.Timedelta(milliseconds=1)),
+        "adjusted": False,
+        "origin": _iso([made_at])[0],
+        "target": _iso([view["target_time"]])[0],
+        "origin_price": close,
+        "predicted_price": None,
+        "excursion": target in ("mfe", "mae"),
+    }
 
     if target in REGRESSION:
         value = float(predictions[-1, 0])
         if target == "log_return":
             view.update(prediction=value, change_pct=100 * math.expm1(value), implied_price=close * math.exp(value), unit="log units")
-            price["levels"] = [{"name": "Forecast price", "value": view["implied_price"]}]
         else:
             level = close * (1 + value / 100) if target == "mfe" else close * (1 - value / 100)
             view.update(prediction=value, implied_price=level, unit="% points")
-            price["levels"] = [{"name": "Expected highest high" if target == "mfe" else "Expected lowest low", "value": level}]
+        if math.isfinite(view["implied_price"]) and view["implied_price"] > 0:
+            price["predicted_price"] = view["implied_price"]
         actual = realized(frame, positions, target, steps)
         matured = np.isfinite(actual) & np.isfinite(predictions[:, 0])
         error = predictions[matured, 0] - actual[matured]

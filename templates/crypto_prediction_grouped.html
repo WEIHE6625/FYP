@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% from "chart_controls.html" import price_switch, chart_instructions %}
+{% block title %}Crypto prediction | Investment Lab{% endblock %}
+{% block content %}
+    <h1>Crypto prediction</h1>
+    <p class="subtitle">Hourly and daily forecasts · Malaysia time (MYT)</p>
+    <form class="filters panel" method="get" action="{{ url_for('crypto.prediction') }}">
+        <label>
+            Cryptocurrency
+            <select name="coin" data-submit-on-change>
+                {% for item in coins %}
+                    <option value="{{ item }}" {{ 'selected' if item == coin }}>{{ item }}USDT</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>
+            Forecast horizon group
+            <select name="interval" data-submit-on-change>
+                <option value="1h" {{ 'selected' if interval == '1h' }}>Hourly</option>
+                <option value="1d" {{ 'selected' if interval == '1d' }}>Daily</option>
+            </select>
+        </label>
+        <button type="submit">View latest forecasts</button>
+    </form>
+    <details class="panel"{% if historical %} open{% endif %}>
+        <summary>Historical forecasts</summary>
+        <p class="small muted">Replay the frozen models at a past candle close. If that candle is missing from local history, the app fetches the inputs automatically. Daily candles close at 08:00 MYT.</p>
+        <form class="filters" method="get" action="{{ url_for('crypto.prediction') }}">
+            <input type="hidden" name="coin" value="{{ coin }}">
+            <input type="hidden" name="interval" value="{{ interval }}">
+            <input type="hidden" name="mode" value="historical">
+            <label>
+                Candle close date (MYT)
+                <input name="origin_myt" type="date" value="{{ origin_text[:10] }}" required>
+            </label>
+            {% if interval == '1h' %}
+                <label>
+                    Candle close hour (MYT)
+                    <select name="origin_hour" required>
+                        <option value="" disabled{% if not origin_hour %} selected{% endif %}>Choose hour</option>
+                        {% for hour in range(24) %}
+                            {% set value = '%02d'|format(hour) %}
+                            <option value="{{ value }}"{% if origin_hour == value %} selected{% endif %}>{{ value }}:00</option>
+                        {% endfor %}
+                    </select>
+                </label>
+            {% endif %}
+            <button type="submit">View historical replay</button>
+        </form>
+    </details>
+    {% if error %}
+        <p class="notice error" role="alert">{{ error }}</p>
+    {% endif %}
+    {% if view %}
+        <section class="panel">
+            <div class="section-heading">
+                <h2>{{ 'Historical replay' if historical else 'Latest forecasts' }} · {{ coin }}USDT</h2>
+                {% if closed_at %}
+                    <span class="small muted">Candle close {{ closed_at.strftime('%Y-%m-%d %H:%M MYT') }}</span>
+                {% endif %}
+            </div>
+            {% if view.reconstructed %}
+                <p class="small muted">Forecast reconstructed on request using inputs for the selected candle close.</p>
+            {% endif %}
+            {% if view.outcome_error %}
+                <p class="notice warning">Some later candles could not be fetched. Their outcomes may be unavailable.</p>
+            {% endif %}
+            {% if view.count %}
+                <div class="forecast-timelines">
+                    {% for target, label in targets.items() %}
+                        <section class="forecast-timeline">
+                            <h3 id="forecast-{{ target }}">{{ label }}</h3>
+                            <ol class="forecast-steps" aria-labelledby="forecast-{{ target }}">
+                                {% for horizon in horizons if target in eligible[horizon] %}
+                                    {% set cell = view.cells.get((target, horizon)) %}
+                                    <li data-horizon="{{ horizon }}">
+                                        {% if not loop.first %}<span class="forecast-arrow" aria-hidden="true">→</span>{% endif %}
+                                        <span class="small muted">Next {{ horizon }}</span>
+                                        {% if cell and cell.prediction %}
+                                            <strong{% if cell.tone %} class="{{ cell.tone }}"{% endif %}>{{ cell.prediction }}</strong>
+                                        {% else %}
+                                            <span class="small muted">Unavailable</span>
+                                        {% endif %}
+                                        {% if historical and cell %}
+                                            <span class="small">Actual: <strong>{{ cell.actual }}</strong></span>
+                                            <details class="small muted">
+                                                <summary>Model details</summary>
+                                                {% if cell.error %}<div>{{ cell.error }}</div>{% endif %}
+                                                {% for label, probability in cell.probabilities %}
+                                                    <div>{{ label }} {{ probability }}</div>
+                                                {% endfor %}
+                                                <div>{{ cell.spec.model }} · {{ cell.spec.feature_set }} · {{ cell.spec.training_window }}</div>
+                                                {% if cell.spec.score is defined %}
+                                                    {% if 'rmse reduction' in cell.spec.metric|lower %}
+                                                        <div>RMSE reduction vs baseline {{ '%+.2f%%'|format(cell.spec.score * 100) }}</div>
+                                                    {% else %}
+                                                        <div>{{ cell.spec.metric }} {{ '%.4f'|format(cell.spec.score) }}</div>
+                                                    {% endif %}
+                                                {% endif %}
+                                                {% if cell.spec.threshold %}<div>{{ cell.spec.threshold }}</div>{% endif %}
+                                            </details>
+                                        {% endif %}
+                                    </li>
+                                {% endfor %}
+                            </ol>
+                        </section>
+                    {% endfor %}
+                </div>
+                <p class="small muted">{% if interval == '1h' %}The 1h point uses TP/Hold/SL. Later points{% else %}Scenario points{% endif %} use their own trend and MFE/MAE forecasts, plus TP/Hold/SL where available.</p>
+            {% else %}
+                <p class="empty">Forecasts are unavailable for this horizon group.</p>
+            {% endif %}
+        </section>
+        {% if view.price_chart %}
+            <section class="panel">
+                <div class="section-heading">
+                    <h2>{{ 'Price history and forecasts' if view.price_chart.forecast else 'Price history through the forecast origin' }}</h2>
+                    {{ price_switch() }}
+                </div>
+                {{ chart_instructions('price-chart-instructions') }}
+                {% if view.price_chart.forecast %}
+                    <p id="price-forecast-instructions" class="small muted">The scenario illustrates a path within the MFE and MAE bounds. When TP/Hold/SL has a higher probability than Up or Down, the line ends closer to the starting price. Hover over the line to see the available model probabilities.</p>
+                    {% if view.price_chart.actual %}
+                        <p class="small muted">The dashed line shows the actual closes available after the selected candle.</p>
+                    {% elif historical %}
+                        <p class="small muted">No consecutive completed candles are available after the selected close.</p>
+                    {% endif %}
+                    {% for warning in view.price_chart.get('scenario_warnings', []) %}
+                        <p class="notice warning">Scenario · {{ warning }}</p>
+                    {% endfor %}
+                {% endif %}
+                <div id="price-chart" class="chart" aria-label="{{ 'Observed crypto prices and forecasts' if view.price_chart.forecast else 'Observed crypto prices through the forecast origin' }}" aria-describedby="price-chart-instructions{% if view.price_chart.forecast %} price-forecast-instructions{% endif %}"></div>
+                <script type="application/json" id="market-price-data">{{ view.price_chart|tojson }}</script>
+            </section>
+        {% endif %}
+    {% endif %}
+{% endblock %}

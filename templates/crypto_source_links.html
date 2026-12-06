@@ -1,4 +1,4 @@
 <nav class="action-links" aria-label="Crypto data source">
-    <a class="button {{ 'secondary' if source != 'records' }}" href="{{ url_for(request.endpoint, source='records') }}"{% if source == 'records' %} aria-current="page"{% endif %}>Imported records</a>
-    <a class="button {{ 'secondary' if source != 'release' }}" href="{{ url_for(request.endpoint, source='release') }}"{% if source == 'release' %} aria-current="page"{% endif %}>Local PPO release</a>
+    <a class="button secondary{{ ' active' if source == 'records' }}" href="{{ url_for(request.endpoint, source='records') }}"{% if source == 'records' %} aria-current="page"{% endif %}>Imported records</a>
+    <a class="button secondary{{ ' active' if source == 'release' }}" href="{{ url_for(request.endpoint, source='release') }}"{% if source == 'release' %} aria-current="page"{% endif %}>Local PPO release</a>
 </nav>

@@ -1,0 +1,15 @@
+{% macro reset_view(group) -%}
+    <button class="secondary reset-chart" type="button" data-reset-chart="{{ group }}" hidden>Reset view</button>
+{%- endmacro %}
+
+{% macro price_switch(show_reset=true) -%}
+    <div class="chart-switch" aria-label="Chart type">
+        <button class="secondary active" type="button" id="line-chart-button" aria-pressed="true">Line</button>
+        <button class="secondary" type="button" id="candle-chart-button" aria-pressed="false">Candlestick</button>
+        {% if show_reset %}{{ reset_view('price') }}{% endif %}
+    </div>
+{%- endmacro %}
+
+{% macro chart_instructions(id=none, linked=false) -%}
+    <p class="small muted chart-instructions"{% if id %} id="{{ id }}"{% endif %}>Scroll to zoom · When zoomed in, drag or Shift + scroll to pan · {{ 'Charts share the same time range' if linked else 'Reset view to restore the full range' }}</p>
+{%- endmacro %}

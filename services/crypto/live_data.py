@@ -186,6 +186,8 @@ def metrics(symbol: str, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame
 
 def _asof(base: pd.DataFrame, events: pd.DataFrame, tolerance: str) -> pd.DataFrame:
 
+    # API timestamps can have different datetime resolutions across pandas versions.
+    events = events.assign(available_time_utc=events["available_time_utc"].astype(base["feature_time"].dtype))
     events = events.dropna(subset=["available_time_utc"]).sort_values("available_time_utc").drop_duplicates("available_time_utc", keep="last")
 
     return pd.merge_asof(base.sort_values("feature_time"), events, left_on="feature_time", right_on="available_time_utc", direction="backward", tolerance=pd.Timedelta(tolerance)).drop(columns="available_time_utc")

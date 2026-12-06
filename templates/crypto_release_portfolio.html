@@ -1,19 +1,20 @@
 {% extends "base.html" %}
+{% from "chart_controls.html" import reset_view, chart_instructions %}
 {% block title %}Crypto portfolio | Investment Lab{% endblock %}
 {% macro pct(value, sign=true) %}{% if value is none %}—{% elif sign %}{{ '%+.2f%%'|format(value) }}{% else %}{{ '%.2f%%'|format(value) }}{% endif %}{% endmacro %}
 {% macro money(value) %}{{ '{:,.2f}'.format(value) }}{% endmacro %}
 {% block content %}
-{% include "crypto_source_links.html" %}
 <h1>Crypto portfolio</h1>
 <p class="subtitle">Paper trading · Hourly BTC, ETH and ADA · Every PPO strategy with its own 10,000 USDT{% if view and view.release %} · Release {{ view.release.release_id }}{% endif %}</p>
+{% include "crypto_source_links.html" %}
 {% if notice %}<p class="notice error" role="alert">{{ notice }}</p>{% endif %}
 {% if view and view.started %}
 {% set chosen = view.summary|selectattr('strategy', 'equalto', view.strategy)|first %}
 {% set b1 = view.summary|selectattr('strategy', 'equalto', 'B1')|first %}
 <form class="filters panel" method="get">
     <input type="hidden" name="source" value="release">
-    <label>Strategy<select name="strategy" onchange="this.form.submit()">{% for row in view.summary %}{% if row.strategy != 'B1' %}<option value="{{ row.strategy }}" {{ 'selected' if row.strategy == view.strategy }}>{{ row.strategy }} · {{ row.label }}{{ ' (best)' if row.strategy == view.best }}</option>{% endif %}{% endfor %}</select></label>
-    <label>Seed<select name="seed" onchange="this.form.submit()">{% for row in view.seeds %}<option value="{{ row.seed }}" {{ 'selected' if row.seed == view.seed }}>{{ row.seed }}</option>{% endfor %}</select></label>
+    <label>Strategy<select name="strategy" data-submit-on-change>{% for row in view.summary %}{% if row.strategy != 'B1' %}<option value="{{ row.strategy }}" {{ 'selected' if row.strategy == view.strategy }}>{{ row.strategy }} · {{ row.label }}{{ ' (best)' if row.strategy == view.best }}</option>{% endif %}{% endfor %}</select></label>
+    <label>Seed<select name="seed" data-submit-on-change>{% for row in view.seeds %}<option value="{{ row.seed }}" {{ 'selected' if row.seed == view.seed }}>{{ row.seed }}</option>{% endfor %}</select></label>
     <button type="submit">Show</button>
 </form>
 <section class="panel">
@@ -41,6 +42,11 @@
             <td class="number">{{ money(row.fees) }}</td>
         </tr>{% endfor %}</tbody>
     </table></div>
+    <div class="section-heading">
+        <h3>Portfolio performance</h3>
+        {{ reset_view('crypto-performance') }}
+    </div>
+    {{ chart_instructions(linked=true) }}
     <div id="crypto-equity-chart" class="chart"></div>
     <div id="crypto-drawdown-chart" class="small-chart"></div>
     <script type="application/json" id="crypto-backtest-data">{{ view.chart|tojson }}</script>
@@ -62,7 +68,11 @@
     <p class="small muted">Weights are shares of the portfolio value at the last closed candle (coin quantity below). The next action is the policy's decision on that candle; it fills at the next hourly open and appears here after that hour closes.</p>
 </section>
 <section class="panel">
-    <h2>{{ view.strategy }} · seed {{ view.seed }}</h2>
+    <div class="section-heading">
+        <h2>{{ view.strategy }} · seed {{ view.seed }}</h2>
+        {{ reset_view('crypto-detail') }}
+    </div>
+    {{ chart_instructions(linked=true) }}
     <div id="crypto-detail-equity" class="small-chart"></div>
     <div id="crypto-detail-weights" class="chart"></div>
     <script type="application/json" id="crypto-detail-data">{{ view.detail|tojson }}</script>

@@ -216,4 +216,10 @@ def load_models(folder: Path) -> dict[str, LiveModel]:
 
     specs = json.loads((folder / "models.json").read_text(encoding="utf-8"))
 
-    return {spec["key"]: LiveModel(spec, folder) for spec in specs}
+    selected = {}
+    for spec in specs:
+        key = f"{spec['coin']}_{spec['target']}_{spec['horizon']}"
+        if spec["key"] != key or key in selected:
+            raise ValueError(f"Invalid or duplicate selection in the model release: {key}.")
+        selected[key] = LiveModel(spec, folder)
+    return selected

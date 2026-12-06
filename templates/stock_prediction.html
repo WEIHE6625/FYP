@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "chart_controls.html" import price_switch, chart_instructions %}
 {% block title %}Stock prediction | Investment Lab{% endblock %}
 {% block content %}
     <h1>Stock prediction</h1>
@@ -67,16 +68,10 @@
         <section class="panel">
             <div class="section-heading">
                 <h2>Price and forecast comparison</h2>
-                <div class="chart-switch" aria-label="Chart type">
-                    <button class="secondary active" type="button" id="line-chart-button" aria-pressed="true">Line</button>
-                    <button class="secondary" type="button" id="candle-chart-button" aria-pressed="false">Candlestick</button>
-                    {% if chart %}
-                        <button class="secondary reset-chart" type="button" data-reset-chart="price" hidden>Reset view</button>
-                    {% endif %}
-                </div>
+                {{ price_switch(chart) }}
             </div>
             {% if chart %}
-                <p class="small muted chart-instructions" id="price-chart-instructions">Scroll to zoom · When zoomed in, drag or Shift + scroll to pan · Reset view to restore the full range</p>
+                {{ chart_instructions('price-chart-instructions') }}
                 <div id="price-chart" class="chart" aria-label="Observed stock price and predicted target" aria-describedby="price-chart-instructions"></div>
                 <script type="application/json" id="price-data">{{ chart|tojson }}</script>
                 <p class="small muted">Adjusted prices in USD. Dashed connector is an endpoint guide only, not a predicted daily price path. Shaded area marks the forecast window. Future actual prices appear only after they are observed.</p>

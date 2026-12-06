@@ -1,11 +1,12 @@
 {% extends "base.html" %}
+{% from "chart_controls.html" import reset_view, chart_instructions %}
 {% block title %}Crypto backtesting | Investment Lab{% endblock %}
 {% macro pct(value, sign=true) %}{% if value is none %}—{% elif sign %}{{ '%+.2f%%'|format(value) }}{% else %}{{ '%.2f%%'|format(value) }}{% endif %}{% endmacro %}
 {% macro num(value, fmt='%.2f') %}{% if value is none %}—{% else %}{{ fmt|format(value) }}{% endif %}{% endmacro %}
 {% block content %}
-{% include "crypto_source_links.html" %}
 <h1>Crypto portfolio backtesting</h1>
 <p class="subtitle">Historical replay · Hourly BTC, ETH and ADA · Frozen PPO policies{% if release %} · Release {{ release.release_id }}{% endif %}</p>
+{% include "crypto_source_links.html" %}
 {% if release %}
 <form class="filters panel" method="get">
     <input type="hidden" name="source" value="release">
@@ -39,7 +40,11 @@
     {% if result.reference %}<p class="small muted">Replay check: {{ result.reference.compared }} runs match notebook 02 within {{ '%.4f'|format(result.reference.max_difference_usdt) }} USDT.</p>{% endif %}
 </section>
 <section class="panel">
-    <h2>Mean equity by strategy</h2>
+    <div class="section-heading">
+        <h2>Portfolio performance</h2>
+        {{ reset_view('crypto-performance') }}
+    </div>
+    {{ chart_instructions(linked=true) }}
     <div id="crypto-equity-chart" class="chart"></div>
     <div id="crypto-drawdown-chart" class="small-chart"></div>
     <div id="crypto-price-chart" class="small-chart"></div>
@@ -81,7 +86,12 @@
 </section>
 {% if detail %}
 <section class="panel" id="detail">
-    <div class="section-heading"><h2>{{ detail.strategy }} · {{ detail.label }}{% if detail.seed >= 0 %} · seed {{ detail.seed }}{% endif %}</h2><span class="small muted">{{ detail.trade_count }} fills{% for side, count in detail.sides.items() %} · {{ side }} {{ count }}{% endfor %}</span></div>
+    <div class="section-heading">
+        <h2>{{ detail.strategy }} · {{ detail.label }}{% if detail.seed >= 0 %} · seed {{ detail.seed }}{% endif %}</h2>
+        {{ reset_view('crypto-detail') }}
+    </div>
+    <p class="small muted">{{ detail.trade_count }} fills{% for side, count in detail.sides.items() %} · {{ side }} {{ count }}{% endfor %}</p>
+    {{ chart_instructions(linked=true) }}
     <div id="crypto-detail-equity" class="small-chart"></div>
     <div id="crypto-detail-weights" class="chart"></div>
     <script type="application/json" id="crypto-detail-data">{{ detail.chart|tojson }}</script>

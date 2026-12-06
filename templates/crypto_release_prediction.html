@@ -1,18 +1,19 @@
 {% extends "base.html" %}
+{% from "chart_controls.html" import price_switch, reset_view, chart_instructions %}
 {% block title %}Crypto prediction | Investment Lab{% endblock %}
 {% macro num(value, fmt='%.4f') %}{% if value is none %}—{% else %}{{ fmt|format(value) }}{% endif %}{% endmacro %}
 {% macro price(value) %}{{ ('{:,.2f}' if value >= 100 else '{:,.4f}').format(value) }}{% endmacro %}
 {% block content %}
-{% include "crypto_source_links.html" %}
 <h1>Crypto prediction</h1>
 <p class="subtitle">Live forecasts from the latest completed candle · Best validation model per horizon{% if release %} · Release {{ release.release_id }}{% endif %}</p>
+{% include "crypto_source_links.html" %}
 {% if options %}
 <form class="filters panel" method="get">
     <input type="hidden" name="source" value="release">
-    <label>Coin<select name="coin" onchange="this.form.submit()">{% for item in options %}<option value="{{ item }}" {{ 'selected' if item == coin }}>{{ item }}</option>{% endfor %}</select></label>
-    <label>Forecast target<select name="target" onchange="this.form.submit()">{% for item in options[coin] %}<option value="{{ item }}" {{ 'selected' if item == target }}>{{ targets.get(item, item) }}</option>{% endfor %}</select></label>
-    <label>Horizon<select name="horizon" onchange="this.form.submit()">{% for item in options[coin][target] %}<option value="{{ item.horizon }}" {{ 'selected' if item.horizon == horizon }}>{{ item.horizon }}</option>{% endfor %}</select></label>
-    <button type="submit">Forecast</button>
+    <label>Cryptocurrency<select name="coin" data-submit-on-change>{% for item in options %}<option value="{{ item }}" {{ 'selected' if item == coin }}>{{ item }}</option>{% endfor %}</select></label>
+    <label>Forecast target<select name="target" data-submit-on-change>{% for item in options[coin] %}<option value="{{ item }}" {{ 'selected' if item == target }}>{{ targets.get(item, item) }}</option>{% endfor %}</select></label>
+    <label>Forecast horizon<select name="horizon" data-submit-on-change>{% for item in options[coin][target] %}<option value="{{ item.horizon }}" {{ 'selected' if item.horizon == horizon }}>{{ item.horizon }}</option>{% endfor %}</select></label>
+    <button type="submit">View forecast</button>
 </form>
 {% endif %}
 {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
@@ -50,13 +51,21 @@
     <p class="small muted">The forecast uses only candles that have closed. Hourly models refresh every hour, daily models after each UTC day closes. Market, derivatives and on-chain data are fetched from Binance and Coin Metrics when needed and kept in memory only{% if view.fetched_at %} (fetched {{ view.fetched_at.strftime('%H:%M') }} UTC){% endif %}. The model was fitted before 1 September 2024 and is not retrained.</p>
 </section>
 <section class="panel">
-    <h2>Price and forecast</h2>
-    <div id="crypto-forecast-price" class="chart"></div>
-    <script type="application/json" id="crypto-forecast-data">{{ {'price': view.price, 'chart': view.chart, 'regression': view.regression, 'unit': view.unit if view.regression else 'probability'}|tojson }}</script>
-    <p class="small muted">{% if view.regression %}The dashed line joins the last close to the forecast level at the end of the horizon; it is not a predicted path.{% else %}The shaded period is the forecast horizon.{% endif %}</p>
+    <div class="section-heading">
+        <h2>Price and forecast comparison</h2>
+        {{ price_switch() }}
+    </div>
+    {{ chart_instructions('price-chart-instructions') }}
+    <div id="price-chart" class="chart" aria-label="Observed crypto price and forecast" aria-describedby="price-chart-instructions"></div>
+    <script type="application/json" id="price-data">{{ view.price|tojson }}</script>
+    <p class="small muted">The shaded period marks the forecast window. {% if view.price.predicted_price is not none %}{{ 'The dashed line marks the predicted excursion level.' if view.price.excursion else 'The dashed connector marks the implied endpoint.' }}{% endif %}</p>
 </section>
 <section class="panel">
-    <h2>Recent forecasts of this model</h2>
+    <div class="section-heading">
+        <h2>Recent forecasts of this model</h2>
+        {{ reset_view('crypto-forecast') }}
+    </div>
+    <script type="application/json" id="crypto-forecast-data">{{ {'chart': view.chart, 'regression': view.regression, 'unit': view.unit if view.regression else 'probability', 'interval_ms': view.price.interval_ms}|tojson }}</script>
     {% if view.regression %}
     {% if view.track %}
     <div class="stat-grid four">
