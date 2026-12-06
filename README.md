@@ -1,6 +1,6 @@
 # Investment Lab
 
-A local research and educational application for stock and cryptocurrency forecasting, paper trading and historical backtesting. All money and orders are simulated. This update prepares the crypto integration; it does not contain the partner's trained models or trading implementation.
+A local research and educational application for stock and cryptocurrency forecasting, paper trading and historical backtesting. All money and orders are simulated. The stock backtesting page provides automatic research backtests and a separate interactive historical simulator. The crypto integration is prepared; it does not contain the partner's trained models or trading implementation.
 
 ## 1. Architecture and folders
 
@@ -20,7 +20,7 @@ FYP/
     stock/releases/original/
     crypto/manifest.example.json
   services/
-    stock/          # Existing data, features, prediction, optimization, backtest
+    stock/          # Existing data, features, prediction, optimization, backtest, simulation
     crypto/         # Adapter contract and read-side records
     trading/        # Existing stock execution and valuation services
   routes/           # Flask blueprints for dashboard, stocks, crypto, stock actions
@@ -81,7 +81,7 @@ The theme toggle is at the top right. Tables scroll horizontally when necessary.
 | Stock prices | Observed cached daily prices for 20 stocks and SPY |
 | Stock prediction | Historical or latest saved return forecasts and input-window details |
 | Stock portfolio | Virtual funds, holdings, allocation preview, manual and monthly decisions |
-| Stock backtesting | Historical Maximum Sharpe strategy vs SPY and equal weight |
+| Stock backtesting | Automatic backtesting and interactive historical portfolio simulation vs SPY and equal weight |
 | Crypto prices | Imported completed hourly/daily Binance candles |
 | Crypto prediction | Imported forecasts by symbol, target, registered horizon and release |
 | Crypto portfolio | Explicitly selected saved paper strategy/seed run |
@@ -94,9 +94,26 @@ Crypto pages display empty states until the partner imports real records. They d
 
 Select AAPL, Historical, 126 trading days, origin `2024-01-02`. This uses the original fixed release (training cutoff 2023-12-31). Horizons are trading sessions, not calendar days. Pending outcomes are shown until the target session exists. The dashed price connector is an endpoint guide, not a predicted daily path.
 
-### Stock backtest
+### Stock backtest, simulation
 
 Example: start `2024-01-02`, end `2025-12-31`, capital 10,000 USD, horizon 126 trading days, monthly rebalancing, fee 0.10%. The historical simulation uses the original release, 20% maximum target weight, 252-session covariance lookback, long-only fractional positions and zero risk-free rate. Daily or monthly rebalancing can be selected. No trades are written to the current account.
+
+### Interactive historical simulation (Stock backtesting)
+
+Use **Stock backtesting → Interactive simulation** for a controllable demonstration without waiting for market sessions. This is independent of Automatic backtesting and of the current paper account. It does not run scheduled jobs or download market data.
+
+1. Select two completed trading dates after the original cutoff, initial capital, forecast horizon and fee. Click **Start simulation**. Example: 2024-01-02 to 2025-12-31, 10,000 USD, 126 trading days and 0.10% fee.
+2. Preview allocations if desired, or deposit/withdraw virtual cash before initialization. Click **Initialize portfolio** to schedule the initial allocation. No holdings exist until the first advance.
+3. Choose a duration from the dropdown and press **Advance simulation**. Choices are 1, 5 or 21 trading days, a custom number of trading days, until a selected date, or until the next actual NYSE month-end. Weekends/holidays are skipped; a non-trading target date advances to the next available session. Count-based advances stop at the selected end date. Each intervening session is processed in order, including next-open fills, close valuations and month-end decisions. The final session cannot schedule a trade outside the selected period.
+4. Pause at any processed close. Use **Rebalance now** (one decision per close, next-open execution) or **Preview allocations** (read-only). Month-end decisions stay enabled after initialization. Deposits and withdrawals are allowed with no pending allocation and before the next simulated session; withdrawals are limited to cash. All comparison portfolios must remain positive and at most $1 billion after funding. Cash changes take effect for the next recorded valuation, not the previous close.
+5. Inspect recorded holdings for any already processed session without changing the simulated clock. Review target allocations, fills, funding and rebalancing history, equity and drawdown charts, benchmark metrics and CSV exports. All displayed market prices and forecasts are limited to processed dates (except planned execution dates and calendar controls). Other historical research pages remain accessible and may reveal future information; this is not a blinded experiment.
+6. **Undo last advance** restores the saved state immediately before that advance, including positions, cash, decisions, fees, valuations, benchmarks and funding. It also discards any later actions. One undo checkpoint is retained, not an arbitrary rollback stack. After undo the run is marked as exploratory due to hindsight. **Reset simulation** requires typing RESET and replaces the saved run; export records first.
+
+The simulator saves one local run automatically in the additive `stock_simulation` table (migration `002_stock_simulation.sql`). Closing and reopening Flask preserves it. The server freezes adjusted open/close data, historical forecasts from the verified original model artifacts, and the trailing covariance inputs when the run starts. Later market-data refreshes and candidate approvals do not change the saved snapshot. It uses only the original release, historical signal-date inputs and past 252-session returns in optimization; no future returns are used for decisions. Adjusted historical data are not a point-in-time corporate-action archive. Reset to use a different snapshot. Do not inspect the server-side snapshot to inform decisions if demonstrating chronological simulation.
+
+The engine reuses the existing optimizer and fee-aware automatic-backtest fractional-unit execution. SPY invests at the first strategy execution and then holds; equal weight rebalances at the same execution dates (including manual decisions). To match external deposits and withdrawals, benchmark cash and units are proportionally scaled at the current close as synthetic subscriptions/redemptions without trading fees; these are not discretionary fills. Equity charts include funding; time-weighted returns, risk statistics and drawdown exclude funding. Annualization uses 252 sessions, as in the automatic stock backtest. The comparison is for interactive exploration, not a replacement for the original fixed research evaluation. Exports identify the original release and whether undo was used.
+
+No changes to the current stock account, crypto accounts, model release files or Task Scheduler are required. Run `python -m pytest -q` after applying the update. Pytest runs software verification, not investment jobs.
 
 ### Stock paper trading
 

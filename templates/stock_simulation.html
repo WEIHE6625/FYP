@@ -1,0 +1,443 @@
+{% extends "base.html" %}
+{% block title %}Stock backtesting | Investment Lab{% endblock %}
+{% macro money(value) %}${{ '{:,.2f}'.format(value) }}{% endmacro %}
+{% macro percent(value) %}{{ '%+.2f%%'|format(value) if value is not none else '—' }}{% endmacro %}
+{% macro number(value) %}{{ '%.2f'|format(value) if value is not none else '—' }}{% endmacro %}
+{% macro hidden_fields() %}
+    <input type="hidden" name="form_token" value="{{ form_token }}">
+    <input type="hidden" name="version" value="{{ sim.version if sim else 0 }}">
+{% endmacro %}
+{% macro setup_fields() %}
+    {{ hidden_fields() }}
+    <label>
+        Start date
+        <input type="date" name="start" value="{{ sim.start if sim else settings.start }}" required>
+    </label>
+    <label>
+        End date
+        <input type="date" name="end" value="{{ sim.end if sim else settings.end }}" required>
+    </label>
+    <label>
+        Initial capital (USD)
+        <input type="number" name="capital" min="1" max="1000000000" step="0.01" value="{{ sim.initial_capital if sim else settings.capital }}" required>
+    </label>
+    <label>
+        Forecast horizon
+        <select name="horizon">
+            {% for horizon in horizons %}
+                <option value="{{ horizon }}" {{ 'selected' if horizon == (sim.horizon if sim else settings.horizon|int) }}>{{ horizon }} trading days</option>
+            {% endfor %}
+        </select>
+    </label>
+    <label>
+        Fee (%)
+        <input type="number" name="fee" min="0" max="2" step="0.01" value="{{ sim.fee * 100 if sim else settings.fee }}" required>
+    </label>
+{% endmacro %}
+{% block content %}
+    <div class="page-heading">
+        <h1>Stock portfolio backtesting</h1>
+        {% if sim %}
+            <button type="button" class="danger-button" id="simulation-reset-open">Reset simulation</button>
+        {% endif %}
+    </div>
+    <p class="subtitle">Interactive historical simulation · Maximum Sharpe · Monthly + manual decisions</p>
+    <div class="action-links">
+        <a class="button secondary" href="{{ url_for('stock.backtesting') }}">Automatic backtesting</a>
+        <a class="button secondary active" aria-current="page" href="{{ url_for('stock.backtesting', mode='interactive') }}">Interactive simulation</a>
+    </div>
+    {% if error %}
+        <p class="notice error" role="alert">{{ error }}</p>
+    {% endif %}
+    {% if not sim %}
+        <section class="panel">
+            <h2>Start historical simulation</h2>
+            <form class="filters" method="post" action="{{ url_for('actions.simulation_action', action='start') }}">
+                {{ setup_fields() }}
+                <button type="submit">Start simulation</button>
+            </form>
+            <p class="small muted">Choose completed trading dates after the original model cutoff. Initialize after starting, then advance to execute at the next open. Saved separately from your current paper account.</p>
+        </section>
+    {% else %}
+        <dialog id="simulation-reset-dialog">
+            <h2>Reset historical simulation</h2>
+            <p class="notice error">This replaces the saved historical simulation and its undo checkpoint. Export any records you need first. Your current paper account will not change.</p>
+            <form class="filters" method="post" action="{{ url_for('actions.simulation_action', action='start') }}">
+                {{ setup_fields() }}
+                <label>
+                    Type RESET to confirm
+                    <input name="confirm" required pattern="RESET" autocomplete="off">
+                </label>
+                <button type="submit" class="danger-button">Reset and start</button>
+                <button type="button" class="secondary" id="simulation-reset-close">Cancel</button>
+            </form>
+        </dialog>
+        <section class="panel">
+            <div class="section-heading">
+                <h2>Simulation controls</h2>
+                <span class="small muted">{{ 'Paused' if sim.next_date else 'Completed' }} · {{ sim.cursor + 1 }} / {{ sim.total }} sessions</span>
+            </div>
+            <div class="stat-grid four">
+                <div>
+                    <span>Current simulation date</span>
+                    <strong>{{ sim.current }}</strong>
+                </div>
+                <div>
+                    <span>Next trading session</span>
+                    <strong>{{ sim.next_date or '—' }}</strong>
+                </div>
+                <div>
+                    <span>Next month-end</span>
+                    <strong>{{ sim.next_month or '—' }}</strong>
+                </div>
+                <div>
+                    <span>Simulation end</span>
+                    <strong>{{ sim.end }}</strong>
+                </div>
+            </div>
+            <form class="filters" method="post" id="simulation-advance-form" action="{{ url_for('actions.simulation_action', action='advance') }}">
+                {{ hidden_fields() }}
+                <label>
+                    Advance simulation by
+                    <select name="advance_mode" id="simulation-advance-mode" {{ 'disabled' if not sim.next_date }}>
+                        <option value="1">1 trading day</option>
+                        <option value="5">5 trading days</option>
+                        <option value="21">21 trading days</option>
+                        <option value="custom">Custom trading days</option>
+                        <option value="date">Until selected date</option>
+                        <option value="month" {{ 'disabled' if not sim.next_month }}>Until next month-end</option>
+                    </select>
+                </label>
+                <label id="simulation-custom-field" hidden>
+                    Trading days
+                    <input type="number" name="days" min="1" max="{{ sim.total - sim.cursor - 1 }}" value="1" disabled>
+                </label>
+                <label id="simulation-date-field" hidden>
+                    Target date (next session if closed)
+                    <input type="date" name="target_date" min="{{ sim.next_date or sim.end }}" max="{{ sim.end }}" value="{{ sim.next_date or sim.end }}" disabled>
+                </label>
+                <button type="submit" {{ 'disabled' if not sim.next_date }}>Advance simulation</button>
+            </form>
+            <form class="action-links" method="post" action="{{ url_for('actions.simulation_action', action='undo') }}" id="simulation-undo-form">
+                {{ hidden_fields() }}
+                <input type="hidden" name="confirm" value="UNDO">
+                <button type="submit" class="secondary" {{ 'disabled' if not sim.can_undo }}>Undo last advance</button>
+            </form>
+            <p class="small muted">Undo restores the state before the last advance and discards all later actions. Advance always processes intervening sessions; no future prices are shown in this view.</p>
+            <p class="small muted">Fixed model cutoff: {{ sim.cutoff }} · {{ sim.horizon }}-day forecast · {{ sim.window }}-day input window · {{ '%.2f%%'|format(sim.fee * 100) }} fee</p>
+        </section>
+        <section class="panel">
+            <h2>Account summary</h2>
+            <div class="stat-grid four">
+                <div>
+                    <span>Available cash</span>
+                    <strong>{{ money(sim.cash) }}</strong>
+                </div>
+                <div>
+                    <span>Current marked equity</span>
+                    <strong>{{ money(sim.summary.final_value) }}</strong>
+                </div>
+                <div>
+                    <span>Cumulative return (TWR)</span>
+                    <strong>{{ percent(sim.summary.return_pct) }}</strong>
+                </div>
+                <div>
+                    <span>Planned execution</span>
+                    <strong>{{ sim.pending.date if sim.pending else 'Not scheduled' }}</strong>
+                </div>
+            </div>
+        </section>
+        <div class="portfolio-controls">
+            <section class="panel">
+                <h2>Rebalancing</h2>
+                <dl class="details metric-details">
+                    <dt>Current valuation</dt>
+                    <dd>{{ sim.current }}</dd>
+                    <dt>Last allocation decision</dt>
+                    <dd>{{ sim.decisions[0].signal if sim.decisions else '—' }}</dd>
+                    <dt>Next automatic decision</dt>
+                    <dd>{{ sim.next_month or '—' }}</dd>
+                </dl>
+                <div class="heading-actions">
+                    <form method="post" action="{{ url_for('actions.simulation_action', action='rebalance') }}">
+                        {{ hidden_fields() }}
+                        <button type="submit" {{ 'disabled' if not sim.can_rebalance }}>{{ 'Rebalance now' if sim.decisions else 'Initialize portfolio' }}</button>
+                    </form>
+                    {% if sim.next_date %}
+                        <a class="button secondary" href="{{ url_for('stock.backtesting', mode='interactive', preview=1) }}">Preview allocations</a>
+                    {% endif %}
+                </div>
+                {% if not sim.decisions %}
+                    <p class="small muted">Initialize to begin trading and monthly rebalancing.</p>
+                {% endif %}
+            </section>
+            <section class="panel">
+                <h2>Virtual funds</h2>
+                <div class="stat-grid two">
+                    <div>
+                        <span>Net contributed capital</span>
+                        <strong>{{ money(sim.capital) }}</strong>
+                    </div>
+                    <div>
+                        <span>Investment profit / loss</span>
+                        <strong>{{ money(sim.profit) }}</strong>
+                    </div>
+                </div>
+                <form class="filters" method="post" action="{{ url_for('actions.simulation_action', action='deposit') }}">
+                    {{ hidden_fields() }}
+                    <label>
+                        Amount (USD)
+                        <input type="number" name="amount" min="0.01" max="1000000000" step="0.01" required {{ 'disabled' if not sim.can_fund }}>
+                    </label>
+                    <button type="submit" {{ 'disabled' if not sim.can_fund }}>Deposit</button>
+                    <button type="submit" class="secondary" formaction="{{ url_for('actions.simulation_action', action='withdraw') }}" {{ 'disabled' if not sim.can_fund }}>Withdraw cash</button>
+                </form>
+                <p class="notice error">Funds can change only before the next simulated open, with no pending allocation. Withdrawals are limited to available cash and must leave all comparisons positive.</p>
+            </section>
+        </div>
+        <section class="panel">
+            <div class="section-heading">
+                <h2>Funding history</h2>
+                <a class="button secondary" href="{{ url_for('actions.export_simulation', kind='flows') }}">Funding CSV</a>
+            </div>
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Recorded session</th>
+                            <th>Effective session</th>
+                            <th class="number">Amount</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in sim.flows %}
+                            <tr>
+                                <td>{{ row.date }}</td>
+                                <td>{{ row.effective_date }}</td>
+                                <td class="number">{{ money(row.amount) }}</td>
+                            </tr>
+                        {% else %}
+                            <tr>
+                                <td colspan="3">No funding changes</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        <section class="panel">
+            <div class="section-heading">
+                <h2>Portfolio performance</h2>
+                <div class="heading-actions">
+                    <button type="button" class="secondary reset-chart" data-reset-chart="backtest" hidden>Reset view</button>
+                    <a class="button secondary" href="{{ url_for('actions.export_simulation', kind='chart') }}">Performance CSV</a>
+                </div>
+            </div>
+            <p class="small muted">Equity includes funding; return and drawdown exclude funding. Scroll to zoom · Drag or Shift + scroll to pan when zoomed.</p>
+            {% if sim.chart|length > 1 %}
+                <div id="backtest-chart" class="chart"></div>
+                <div id="backtest-drawdown" class="small-chart"></div>
+                <script type="application/json" id="backtest-data">{{ sim.chart|tojson }}</script>
+            {% else %}
+                <p class="empty">Recorded equity: {{ money(sim.chart[0].portfolio) }} · {{ sim.current }}. Advance to another session to draw performance and drawdown.</p>
+            {% endif %}
+        </section>
+        <section class="panel">
+            <h2>Benchmark comparison</h2>
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Strategy</th>
+                            <th class="number">Current equity</th>
+                            <th class="number">Return (TWR)</th>
+                            <th class="number">Annualized return</th>
+                            <th class="number">Volatility</th>
+                            <th class="number">Sharpe</th>
+                            <th class="number">Drawdown</th>
+                            <th class="number">Fees</th>
+                            <th class="number">Turnover</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for name, row in [('Maximum Sharpe',sim.summary),('SPY buy and hold',sim.spy),('Equal weight',sim.equal)] %}
+                            <tr>
+                                <td>{{ name }}</td>
+                                <td class="number">{{ money(row.final_value) }}</td>
+                                <td class="number">{{ percent(row.return_pct) }}</td>
+                                <td class="number">{{ percent(row.annualized_pct) }}</td>
+                                <td class="number">{{ percent(row.volatility_pct) }}</td>
+                                <td class="number">{{ number(row.sharpe) }}</td>
+                                <td class="number">{{ percent(row.drawdown_pct) }}</td>
+                                <td class="number">{{ money(row.fees) }}</td>
+                                <td class="number">{{ percent(row.turnover_pct) }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <p class="small muted">SPY buys at the first execution; equal weight rebalances on the same execution dates. Matching benchmark funding uses proportional unit subscriptions/redemptions at the current close, without additional trading fees. These are reference cash flows, not simulated fills.</p>
+        </section>
+        <div class="dashboard-grid">
+            <section class="panel">
+                <h2>{{ 'Preview allocations' if sim.preview else 'Target allocations' }}</h2>
+                {% set allocation = sim.decisions[0] if sim.decisions else none %}
+                {% set weights = sim.preview if sim.preview else (allocation.weights if allocation else []) %}
+                {% if sim.preview %}
+                    <p class="small muted">Preview only · {{ sim.current }}</p>
+                {% elif allocation %}
+                    <p class="small muted">{{ allocation.status }} · {{ allocation.date }}</p>
+                {% endif %}
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Stock</th>
+                                <th class="number">Target weight</th>
+                                <th class="number">Forecast</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in weights|sort(attribute='weight', reverse=true) %}
+                                <tr>
+                                    <td>{{ row.symbol }}</td>
+                                    <td class="number">{{ '%.2f%%'|format(row.weight * 100) }}</td>
+                                    <td class="number">{{ percent(row.forecast) }}</td>
+                                </tr>
+                            {% else %}
+                                <tr>
+                                    <td colspan="3">No allocation recorded</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+            <section class="panel">
+                <div class="section-heading">
+                    <h2>Confirmed holdings</h2>
+                    <a class="button secondary" href="{{ url_for('actions.export_simulation', kind='holdings') }}">Holdings CSV</a>
+                </div>
+                <form class="filters" method="get">
+                    <input type="hidden" name="mode" value="interactive">
+                    <label>
+                        Inspect recorded session
+                        <select name="inspect">
+                            {% for date in sim.observed_dates|reverse %}
+                                <option value="{{ date }}" {{ 'selected' if date == sim.inspection.date }}>{{ date }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <button type="submit" class="secondary">Inspect</button>
+                </form>
+                <p class="small muted">Recorded close: {{ sim.inspection.date }} · Cash {{ money(sim.inspection.cash) }} · Equity {{ money(sim.inspection.equity) }}</p>
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Stock</th>
+                                <th class="number">Virtual units</th>
+                                <th class="number">Close</th>
+                                <th class="number">Weight</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in sim.holdings %}
+                                <tr>
+                                    <td>{{ row.symbol }}</td>
+                                    <td class="number">{{ '%.6f'|format(row.quantity) }}</td>
+                                    <td class="number">{{ money(row.price) }}</td>
+                                    <td class="number">{{ '%.2f%%'|format(row.weight * 100) }}</td>
+                                </tr>
+                            {% else %}
+                                <tr>
+                                    <td colspan="4">No executed positions</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+        <section class="panel">
+            <div class="section-heading">
+                <h2>Confirmed simulated fills</h2>
+                <a class="button secondary" href="{{ url_for('actions.export_simulation', kind='trades') }}">Transactions CSV</a>
+            </div>
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Stock</th>
+                            <th>Side</th>
+                            <th class="number">Virtual units</th>
+                            <th class="number">Adjusted open</th>
+                            <th class="number">Fee</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in sim.trades[:100] %}
+                            <tr>
+                                <td>{{ row.date }}</td>
+                                <td>{{ row.symbol }}</td>
+                                <td>{{ row.side }}</td>
+                                <td class="number">{{ '%.6f'|format(row.quantity) }}</td>
+                                <td class="number">{{ money(row.price) }}</td>
+                                <td class="number">{{ money(row.fee) }}</td>
+                            </tr>
+                        {% else %}
+                            <tr>
+                                <td colspan="6">No simulated fills</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <p class="small muted">Latest 100 fills; export includes all fills. Adjusted-price virtual units only.</p>
+        </section>
+        <section class="panel">
+            <div class="section-heading">
+                <h2>Rebalancing history</h2>
+                <a class="button secondary" href="{{ url_for('actions.export_simulation', kind='decisions') }}">Allocations CSV</a>
+            </div>
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Signal date</th>
+                            <th>Trigger</th>
+                            <th>Execution session</th>
+                            <th>Status</th>
+                            <th>Target weights</th>
+                            <th class="number">Fee</th>
+                            <th class="number">Turnover</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in sim.decisions %}
+                            <tr>
+                                <td>{{ row.signal }}</td>
+                                <td>{{ row.trigger }}</td>
+                                <td>{{ row.date }}</td>
+                                <td>{{ row.status }}</td>
+                                <td class="allocation-list">
+                                    {% for weight in row.weights|sort(attribute='weight', reverse=true) if weight.weight > 0.0000001 %}
+                                        <span>{{ weight.symbol }} {{ '%.1f%%'|format(weight.weight * 100) }}</span>
+                                    {% endfor %}
+                                </td>
+                                <td class="number">{{ money(row.fee) if row.fee is not none else '—' }}</td>
+                                <td class="number">{{ percent(row.turnover_pct) }}</td>
+                            </tr>
+                        {% else %}
+                            <tr>
+                                <td colspan="7">No decisions recorded</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        <script defer src="{{ url_for('static', filename='js/simulation.js') }}"></script>
+    {% endif %}
+{% endblock %}

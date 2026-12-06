@@ -19,7 +19,7 @@ def test_web_controls(tmp_path, monkeypatch) -> None:
     application.config["TESTING"] = True
     client = application.test_client()
 
-    for path in ("/", "/stock/portfolio", "/status", "/stock/backtesting", "/crypto/prices", "/crypto/prediction", "/crypto/portfolio", "/crypto/backtesting"):
+    for path in ("/", "/stock/portfolio", "/status", "/stock/backtesting", "/stock/backtesting?mode=interactive", "/crypto/prices", "/crypto/prediction", "/crypto/portfolio", "/crypto/backtesting"):
         response = client.get(path)
         assert response.status_code == 200
 

@@ -11,6 +11,7 @@ from database.connection import transaction
 from services.stock.account import change_funds, reset_portfolio, stock_account
 from services.stock.automation import launch_job
 from services.stock.backtest import run_backtest
+from services.stock.simulation import apply_action, load_simulation, new_state, prepare_snapshot, save_simulation
 from services.stock.data import completed_session
 from services.stock.history import historical_forecast
 from services.stock.panel import load_panel
@@ -193,3 +194,69 @@ def export_historical() -> Response:
 
     columns = list(rows[0]) if rows else ["symbol", "origin_at", "target_at", "predicted_return_pct", "actual_return_pct"]
     return csv_response("historical_predictions", rows, columns)
+
+
+# Manage a separate saved historical simulation using the existing CSRF protection.
+@routes.post("/stock/simulation/<action>")
+def simulation_action(action: str):
+
+    if action not in ("start", "advance", "undo", "rebalance", "deposit", "withdraw"):
+        abort(404)
+
+    try:
+        version = int(request.form.get("version", "0"))
+        with transaction(write=True) as connection:
+            simulation = load_simulation(connection)
+            if version != (simulation["version"] if simulation else 0):
+                raise ValueError("The simulation has changed. Refresh the page before submitting again.")
+            if action == "start":
+                if simulation and request.form.get("confirm") != "RESET":
+                    raise ValueError("Type RESET to replace the saved historical simulation.")
+                snapshot = prepare_snapshot(request.form["start"], request.form["end"], float(request.form["capital"]), int(request.form["horizon"]), float(request.form["fee"]) / 100)
+                simulation = {"version": version + 1, "snapshot": snapshot, "state": new_state(snapshot), "checkpoint": None}
+            elif simulation is None:
+                raise ValueError("Start a historical simulation first.")
+            else:
+                if action == "undo" and request.form.get("confirm") != "UNDO":
+                    raise ValueError("Confirm that all changes since the last advance will be discarded.")
+                apply_action(simulation, action, request.form)
+            save_simulation(connection, simulation)
+        flash({"start": "Historical simulation saved. Initialize the portfolio to schedule its first trade.",
+               "advance": "Simulation advanced through every intervening trading session.",
+               "undo": "Previous checkpoint restored. Future prices were previously observed; this is an exploratory simulation, not an independent research result.",
+               "rebalance": "Allocation scheduled for the next simulated open.",
+               "deposit": "Virtual funding recorded.", "withdraw": "Virtual funding recorded."}[action], "error" if action == "undo" else "message")
+    except (ValueError, OSError, KeyError, RuntimeError, OverflowError) as error:
+        flash(str(error), "error")
+
+    return redirect(url_for("stock.backtesting", mode="interactive"))
+
+
+# Export observed simulation records only; do not expose the frozen future inputs.
+@routes.get("/stock/export-simulation/<kind>")
+def export_simulation(kind: str) -> Response:
+
+    columns = {"chart": ["date", "portfolio", "equal", "spy", "portfolio_index", "equal_index", "spy_index", "drawdown"],
+               "trades": ["date", "signal", "symbol", "side", "quantity", "price", "fee"],
+               "flows": ["date", "effective_date", "amount"],
+               "decisions": ["signal", "date", "trigger", "status", "symbol", "weight", "forecast", "fee", "turnover_pct"],
+               "holdings": ["date", "symbol", "quantity", "cash", "equity"]}
+    if kind not in columns:
+        abort(404)
+    with transaction() as connection:
+        simulation = load_simulation(connection)
+    if simulation is None:
+        abort(404)
+
+    state = simulation["state"]
+    if kind == "decisions":
+        rows = [{**{key: value for key, value in decision.items() if key != "weights"}, **weight} for decision in state["decisions"] for weight in decision["weights"]]
+    elif kind == "holdings":
+        rows = [{"date": row["date"], "symbol": symbol, "quantity": quantity, "cash": row["cash"], "equity": row["equity"]}
+                for row in state["holdings_history"] for symbol, quantity in zip(simulation["snapshot"]["tickers"], row["units"])]
+    else:
+        rows = state[kind]
+    # Export provenance, including the hindsight marker, with every row.
+    metadata = {"exploratory": True, "undo_used": state["hindsight"], "release": simulation["snapshot"]["release"],
+                "training_cutoff": simulation["snapshot"]["cutoff"], "horizon": simulation["snapshot"]["horizon"]}
+    return csv_response("simulation_" + kind, [{**row, **metadata} for row in rows], columns[kind] + list(metadata))

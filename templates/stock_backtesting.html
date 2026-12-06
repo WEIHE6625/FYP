@@ -3,6 +3,10 @@
 {% block content %}
     <h1>Stock portfolio backtesting</h1>
     <p class="subtitle">Historical simulation · Maximum Sharpe · Fixed XGBoost release</p>
+    <div class="action-links">
+        <a class="button secondary active" aria-current="page" href="{{ url_for('stock.backtesting') }}">Automatic backtesting</a>
+        <a class="button secondary" href="{{ url_for('stock.backtesting', mode='interactive') }}">Interactive simulation</a>
+    </div>
     <form class="filters panel" method="get" id="backtest-form">
         <input type="hidden" name="run" value="1">
         <label>

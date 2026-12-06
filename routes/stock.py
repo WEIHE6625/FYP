@@ -6,6 +6,7 @@ import pandas as pd
 import config
 from database.connection import transaction
 from services.stock.backtest import run_backtest
+from services.stock.simulation import load_simulation, simulation_view
 from services.stock.account import portfolio_status
 from services.stock.panel import load_panel
 from services.stock.workflow import preview_rebalance, verify_latest_panel
@@ -89,6 +90,19 @@ def market_prices() -> str:
 # Run an isolated historical simulation only when the user submits the settings.
 @routes.get("/backtesting")
 def backtesting() -> str:
+
+    if request.args.get("mode") == "interactive":
+        settings = {"start": "2024-01-02", "end": "2025-12-31", "capital": "10000", "horizon": "126", "fee": "0.10"}
+        view, error = None, None
+        with transaction() as connection:
+            simulation = load_simulation(connection)
+        if simulation:
+            try:
+                view = simulation_view(simulation, request.args.get("inspect"), request.args.get("preview") == "1")
+            except (ValueError, RuntimeError, KeyError) as exception:
+                error = str(exception)
+                view = simulation_view(simulation)
+        return render_template("stock_simulation.html", settings=settings, horizons=config.HORIZONS, sim=view, error=error)
 
     settings = {"start": request.args.get("start", "2024-01-02"), "end": request.args.get("end", "2025-12-31"), "capital": request.args.get("capital", "10000"), "horizon": request.args.get("horizon", "126"), "frequency": request.args.get("frequency", "monthly"), "fee": request.args.get("fee", "0.10")}
     result, error = None, None
