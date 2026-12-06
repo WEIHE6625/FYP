@@ -1,12 +1,27 @@
-.venv/
-__pycache__/
-.pytest_cache/
+# Local environments and credentials
+.venv*/
 .env
-*.db*
-logs/*
-data/stock/raw/*
-data/stock/processed/*
-data/crypto/raw/*
-data/crypto/processed/*
-models/stock/*
-models/crypto/*
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+# Local runtime state
+logs/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+# Generated market data and partner model releases (share separately with checksums)
+data/stock/raw/*.csv
+data/stock/processed/*.npz
+data/crypto/raw/
+data/crypto/processed/
+models/crypto/releases/
+# Retain the original stock release; ignore generated candidates only
+models/stock/releases/*
+!models/stock/releases/original/
+!models/stock/releases/original/**

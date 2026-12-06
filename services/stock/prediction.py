@@ -16,8 +16,14 @@ from services.stock.panel import build_matrix
 # Resolve a US trading-session target without using future prices.
 def target_session(origin: str, horizon: int) -> str:
 
-    calendar = xcals.get_calendar("XNYS")
-    target = calendar.session_offset(pd.Timestamp(origin), horizon)
+    origin_date = pd.Timestamp(origin)
+
+    calendar_start = origin_date - pd.Timedelta(days=7)
+    calendar_end = origin_date + pd.DateOffset(years=2)
+
+    calendar = xcals.get_calendar("XNYS", start=calendar_start, end=calendar_end)
+
+    target = calendar.session_offset(origin_date, horizon)
 
     return target.strftime("%Y-%m-%d")
 

@@ -1,317 +1,176 @@
 # Investment Lab
 
-A local web application for stock return forecasting, historical portfolio backtesting and paper trading. All trades are simulated using virtual money.
+A local research and educational application for stock and cryptocurrency forecasting, paper trading and historical backtesting. All money and orders are simulated. This update prepares the crypto integration; it does not contain the partner's trained models or trading implementation.
 
-## Contents
+## 1. Architecture and folders
 
-- [Installation](#1-installation)
-- [Start the application](#2-start-the-application)
-- [Stock prediction](#3-stock-prediction)
-- [Stock backtesting](#4-stock-backtesting)
-- [Current paper trading](#5-current-paper-trading)
-- [Commands](#6-command-reference)
-- [Troubleshooting](#7-troubleshooting)
-
-## 1. Installation
-
-### Requirements
-
-| Requirement | Purpose |
-| --- | --- |
-| Python 3.12 (recommended) | Run the application and models |
-| VS Code or a terminal | Execute commands |
-| Web browser | Open the application |
-| Internet connection | Install packages, load Plotly charts and retrieve current market data |
-
-SQLite is included with Python. No separate database server, GPU, Kaggle account or Node.js installation is required.
-
-### Prepare the application folder
-
-Open the folder containing `app.py` and `requirements.txt` in VS Code. All commands below should be executed from that folder in a PowerShell terminal.
-
-The following files must be available for historical stock forecasting and backtesting:
+One Flask server, one SQLite database (`data/investment.db`), shared templates/CSS/Plotly.js and independent asset workflows. Stocks use USD and NYSE sessions; crypto uses USDT and UTC hourly/daily candles. Crypto runs use dedicated tables in the same schema so the stock account and its forecasts cannot be mixed with PPO strategy/seed records.
 
 ```text
 FYP/
-├── app.py
-├── config.py
-├── requirements.txt
-├── data/
-│   └── stock/
-│       ├── raw/
-│       │   ├── stock_prices.csv
-│       │   ├── model_tickers.json
-│       │   └── stock_manifest.json
-│       └── processed/
-│           ├── panel_features.npz
-│           └── feature_list.csv
-└── models/
-    └── stock/
-        └── releases/
-            └── original/
-                ├── manifest.json
-                ├── return_1d/
-                ├── return_5d/
-                ├── return_21d/
-                ├── return_63d/
-                ├── return_126d/
-                └── return_252d/
+  app.py, config.py, .env.example
+  README.md, CRYPTO_INTEGRATION.md
+  requirements.txt, requirements-crypto.txt
+  database/
+    connection.py, schema.sql, migrations/
+  data/
+    stock/raw/, stock/processed/
+    crypto/raw/, crypto/processed/
+  models/
+    stock/releases/original/
+    crypto/manifest.example.json
+  services/
+    stock/          # Existing data, features, prediction, optimization, backtest
+    crypto/         # Adapter contract and read-side records
+    trading/        # Existing stock execution and valuation services
+  routes/           # Flask blueprints for dashboard, stocks, crypto, stock actions
+  templates/        # Shared base and asset pages
+  static/css/, static/js/
+  scripts/          # Independent job entry points; shared job logging
+  tests/
+  run_daily_jobs.bat, run_crypto_jobs.bat
 ```
 
-Each `return_*` folder contains its trained `model.json` and corresponding `settings.json`. Keep the supplied files and their folder names unchanged. If the historical CSV is named `stock_price.csv`, rename it to `stock_prices.csv`.
+The original stock algorithms, model artifacts and scheduled entry points remain unchanged. The crypto adapter is not configured by default. See [CRYPTO_INTEGRATION.md](CRYPTO_INTEGRATION.md) for the exact interface, data contract and pending decisions.
 
-### Create and activate the virtual environment
+## 2. Install or apply the update
+
+Use the repository root (the folder containing `app.py`). For an existing installation, stop Flask and wait for both background jobs to finish. Back up your database using SQLite's backup facility or close all connections before copying the database and associated WAL files. Also keep the original historical stock snapshot and model releases separately. Extract the update ZIP into the root, retaining folder paths, and replace source files only. Review `git diff` before committing. No runtime data are included in the update.
+
+Python 3.12 is recommended by the stock prototype; an already working environment can be retained. Python includes SQLite. The shared UI does not require Node.js. Internet is needed for market downloads and the Plotly CDN. The crypto inference runtime is **TBD** pending compatibility testing; do not blindly install the notebook environment over the stock environment.
 
 ```powershell
-python --version
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-```
-
-If `.venv` already exists, only run the activation command. The terminal should display `(.venv)` before the current directory.
-
-### Install dependencies
-
-```powershell
 python -m pip install -r requirements.txt
-```
-
-### Check the installation
-
-```powershell
 python -m pytest -q
-```
-
-Resolve any failing tests before proceeding. The test suite checks core application logic and historical simulation behavior.
-
-## 2. Start the application
-
-```powershell
 python app.py
 ```
 
-Open **[http://127.0.0.1:5000](http://127.0.0.1:5000)** in your browser. The application creates `data/investment.db` automatically on first launch unless a different database path has been configured.
+Skip creation of `.venv` if it already works. Open http://127.0.0.1:5000. `Ctrl+C` stops Flask. `initialize()` runs `schema.sql` and the additive SQL migrations automatically; no manual SQL or database reset is needed. The legacy crypto placeholder account remains for backward compatibility but is not used by the new crypto pages.
 
-Keep the terminal open while using the website. Press `Ctrl+C` to stop the server. To run another command while the website is open, create a second terminal in the same folder and activate `.venv` again.
+Optional `.env` settings are documented in `.env.example`. Leave `CRYPTO_ADAPTER_MODULE` unset until the real adapter is verified. Both processes must use the same `DATABASE_PATH`. If setting a custom path, prefer an absolute path. Never commit credentials.
 
-### Navigation
+## 3. Stock model and data setup
 
-| Page | What to do |
-| --- | --- |
-| [Dashboard](http://127.0.0.1:5000/) | View paper account balances, valuation dates and recent jobs |
-| [Stock prediction](http://127.0.0.1:5000/stock/prediction) | View historical or current stock forecasts |
-| [Stock portfolio](http://127.0.0.1:5000/stock/portfolio) | Inspect current simulated holdings, allocations and trades |
-| [Stock backtesting](http://127.0.0.1:5000/stock/backtesting) | Run historical portfolio simulations |
-| [Data & model status](http://127.0.0.1:5000/status) | Check market data coverage, active model releases and job history |
+The repository or a separate verified artifact bundle must supply:
 
-Use the theme button in the sidebar to switch between light and dark mode. Crypto prediction and portfolio pages are reserved for integration; their forecasting and allocation functions are not yet available.
+- `data/stock/raw/stock_prices.csv`, `model_tickers.json`, `stock_manifest.json`.
+- `data/stock/processed/panel_features.npz`, `feature_list.csv`.
+- `models/stock/releases/original/manifest.json` and the six `return_*d/model.json` and `settings.json` pairs (1, 5, 21, 63, 126, 252).
+- `scripts/stock_reference.json` and the original parity verification script.
 
-> **First demonstration:** Start with historical stock prediction and backtesting. Both use the supplied local data and trained models directly. You do not need to activate a model release, retrieve new data or wait for future trading sessions to obtain historical results.
+The working data cache in an existing installation may already be refreshed. Do not replace it or re-import models when all six active horizons are registered. For a fresh database, the original untouched CSV/NPZ snapshot must match the original manifest and reference. If needed, obtain the original research snapshot from the stock developer before refreshing data. The refreshed cache alone cannot establish initial parity.
 
-## 3. Stock prediction
-
-### Historical prediction
-
-1. Open **Stock prediction** from the sidebar.
-2. Select a stock and forecast horizon.
-3. Set **Prediction mode** to `Historical`.
-4. Choose a completed trading date in **Forecast origin**.
-5. Click **View forecast**.
-
-Example settings for a forecast whose outcome is already available in the supplied historical dataset:
-
-| Setting | Value |
-| --- | --- |
-| Stock | AAPL |
-| Forecast horizon | 126 trading days |
-| Forecast origin | 2024-01-02 |
-| Prediction mode | Historical |
-
-[Open this example in the running application](http://127.0.0.1:5000/stock/prediction?symbol=AAPL&horizon=126&origin=2024-01-02&mode=historical).
-
-Historical predictions use the fixed original XGBoost release. The earliest eligible origin in the supplied dataset is `2024-01-02`, after the model's training cutoff. Do not select an earlier date, weekend or market holiday. If the target date is beyond the available data, the actual return remains pending.
-
-### Forecast horizons
-
-| Trading days | Approximate period |
-| ---: | --- |
-| 1 | Next trading day |
-| 5 | 1 week |
-| 21 | 1 month |
-| 63 | 3 months |
-| 126 | 6 months |
-| 252 | 1 year |
-
-The horizon counts exchange trading sessions, not calendar days.
-
-### Read the results
-
-| Field | Meaning |
-| --- | --- |
-| Predicted return | Estimated cumulative return from origin to target |
-| Actual return | Observed cumulative return, when the target date has passed and data are available |
-| Absolute error | Absolute difference between predicted and actual returns, in percentage points |
-| Direction | Predicted up/down/neutral movement, or correctness when the outcome is available |
-| MAE / RMSE | Average absolute error / root mean squared error |
-| Directional accuracy | Percentage of matured forecasts with matching predicted and actual signs |
-
-Historical forecast history contains up to 12 recent origins ending at the selected date. Its metrics summarize only matured forecasts in that displayed history, not the entire research dataset.
-
-### Switch chart type
-
-Select **Line** for observed adjusted closing prices or **Candlestick** for observed adjusted open, high, low and close prices. Hover over the chart to inspect values and use Plotly's zoom controls to examine a smaller period.
-
-The shaded area identifies the forecast window. The dashed connector joins the origin price to the implied target price. It is a visual guide, **not a daily price forecast**. Each XGBoost model predicts one cumulative return for its horizon, not a sequence of future prices or candles. Actual prices after the origin are displayed only where observed; they are not used as forecast inputs. If the predicted return implies a nonpositive target price, the chart omits that endpoint.
-
-## 4. Stock backtesting
-
-Use this page to simulate previous trades and obtain historical portfolio results without waiting for real time to pass.
-
-### Run a backtest
-
-Open **Stock backtesting**, enter the settings below and click **Run backtest**.
-
-| Setting | Example / default |
-| --- | --- |
-| Start date | 2024-01-02 |
-| End date | 2025-12-31 |
-| Initial capital (USD) | 10,000 |
-| Forecast horizon | 126 trading days |
-| Rebalancing | Monthly |
-| Fee (%) | 0.10 |
-
-[Run the default backtest in the application](http://127.0.0.1:5000/stock/backtesting?start=2024-01-02&end=2025-12-31&capital=10000&horizon=126&frequency=monthly&fee=0.10&run=1).
-
-Dates must fall within the available out-of-sample history, and the selected range must contain at least two completed trading sessions. All six forecast horizons and daily or monthly rebalancing are supported. The fee field accepts values from `0` to `2` percent; enter `0.10` for a 0.10% fee, not `0.001`.
-
-### How the simulation operates
-
-The portfolio begins in cash. The first allocation is calculated at the first selected session's close and executed at the next session's open. Later allocation decisions follow the selected rebalancing frequency. Each decision uses the fixed trained model and historical information available by the signal date.
-
-The portfolio optimizer uses Maximum Sharpe, a 20% maximum target weight per stock, a 252-trading-day covariance lookback and a zero risk-free rate. Positions are long-only fractional virtual units, with a cash reserve for fees. Costs apply to opening trades and later rebalances. Remaining holdings are valued at the final close, not forcibly liquidated.
-
-### Compare results
-
-| Output | What it shows |
-| --- | --- |
-| Final portfolio value | Cash plus the value of holdings at the end |
-| Cumulative return | Overall gain or loss relative to initial capital |
-| Annualized return and volatility | Annualized performance and variability |
-| Sharpe ratio | Annualized risk-adjusted return |
-| Maximum drawdown | Largest decline from a previous portfolio peak |
-| Portfolio chart | Strategy performance compared with SPY and equal weight |
-| Historical allocations | Signal dates, execution dates, target weights, turnover and fees |
-| Simulated trades | Latest 100 simulated fills; all fills contribute to performance |
-
-SPY buy-and-hold and equal weight begin at the same first execution open as the optimized portfolio. Equal weight follows the chosen rebalancing frequency.
-
-Try another horizon or rebalancing frequency and run the backtest again to compare outcomes. A 126-day forecast horizon does not require holding each allocation for six months; monthly rebalancing still makes decisions every month.
-
-> [!NOTE]
-> Backtests use the stored adjusted historical data and the fixed original model release. They do not retrain models, save trades to the current paper account or change its $10,000 starting balance. Results are calculated on demand, not a reconstruction of historical data-provider snapshots.
-
-## 5. Current paper trading
-
-Current paper trading is separate from historical backtesting. Use it to generate forecasts and simulate portfolio management as new trading sessions complete.
-
-### Step 1 — Activate the stock models (first time only)
-
-Open **Data & model status**. If all six stock horizons already have an active release, skip this step.
-
-Before the first data refresh, back up the original historical CSV and NPZ files. Initial activation requires a verified original snapshot. Run the following commands while that snapshot is intact:
+First activation only, with the original snapshot intact:
 
 ```powershell
 python -m scripts.check_stock_integration
 python -m scripts.import_models models/stock/releases/original
 ```
 
-The first command requires `scripts/stock_reference.json` and checks the historical data, regenerated features and sampled predictions for all six models. It creates `models/stock/releases/original/parity_check.json`. The second command registers the verified release in SQLite.
+The verification writes `parity_check.json`. Do not fabricate this file or change checksums to bypass verification. Historical prediction and backtesting can use the original model artifacts without active registration. Current paper trading requires all six active models.
 
-Expected messages include:
+## 4. Using the website
 
-```text
-All six models verified. You may now import the original release.
-Verified stock release activated.
-```
+The theme toggle is at the top right. Tables scroll horizontally when necessary. Price charts support line/candlestick switching, wheel zoom, drag or Shift+wheel panning while zoomed, and Reset view.
 
-If you previously archived the verification script and reference JSON, restore them if verification is required. Keep `parity_check.json` and the model manifest. Do not fabricate the verification marker. If the historical data were refreshed before the first activation, restore the matching original CSV and NPZ snapshot from backup before verifying and importing.
+| Page | Purpose |
+| --- | --- |
+| Dashboard | Stock paper account, crypto readiness, recent jobs |
+| Stock prices | Observed cached daily prices for 20 stocks and SPY |
+| Stock prediction | Historical or latest saved return forecasts and input-window details |
+| Stock portfolio | Virtual funds, holdings, allocation preview, manual and monthly decisions |
+| Stock backtesting | Historical Maximum Sharpe strategy vs SPY and equal weight |
+| Crypto prices | Imported completed hourly/daily Binance candles |
+| Crypto prediction | Imported forecasts by symbol, target, registered horizon and release |
+| Crypto portfolio | Explicitly selected saved paper strategy/seed run |
+| Crypto backtesting | Explicitly selected saved historical replay run |
+| Data & model status | Market coverage, model status, stock scheduler and asset-specific job history |
 
-### Step 2 — Update market data and forecasts
+Crypto pages display empty states until the partner imports real records. They do not yet fetch data, run inference, start trading or initiate backtests from the browser. The independent CLI adapter is the prepared integration boundary. No default crypto policy or funding rule has been selected.
+
+### Stock historical forecast
+
+Select AAPL, Historical, 126 trading days, origin `2024-01-02`. This uses the original fixed release (training cutoff 2023-12-31). Horizons are trading sessions, not calendar days. Pending outcomes are shown until the target session exists. The dashed price connector is an endpoint guide, not a predicted daily path.
+
+### Stock backtest
+
+Example: start `2024-01-02`, end `2025-12-31`, capital 10,000 USD, horizon 126 trading days, monthly rebalancing, fee 0.10%. The historical simulation uses the original release, 20% maximum target weight, 252-session covariance lookback, long-only fractional positions and zero risk-free rate. Daily or monthly rebalancing can be selected. No trades are written to the current account.
+
+### Stock paper trading
+
+1. Confirm six active models on Data & model status.
+2. Run **Update market data** to refresh the completed daily data, predictions and portfolio valuation.
+3. On Stock portfolio, configure initial capital with the new simulation control if desired, or use virtual funds when eligible.
+4. Preview allocations, then Initialize portfolio on an eligible completed session. Later, use manual rebalance when eligible. Automatic month-end decisions remain enabled regardless of manual decisions.
+5. Fills are confirmed using the next eligible opening price once its completed bar is available. Missed execution opportunities are skipped rather than inventing past trades.
+
+The current account uses the 126-session signal, monthly + manual Maximum Sharpe decisions, 20% cap and 0.10% trading fee. Deposits/withdrawals require a current valuation, no pending allocation and a time before the next open. Withdrawals are limited to cash. Funding is excluded from investment returns. A new simulation archives the previous account history. Preview does not execute trades.
+
+## 5. Automation
+
+Stock automation runs the existing daily workflow (`update_data`, `rebalance_portfolios`, due candidate retraining). Flask and VS Code can be closed. The stock scheduler should continue using its existing name, `Investment Lab Daily Jobs`, 7 AM Malaysia time daily and a logon trigger. US regular market close occurs at 4 AM or 5 AM MYT depending on US daylight saving time. The job uses completed bars, not intraday quotes. Weekends may produce no new data. Candidate retraining is not activation; approval remains manual. The current setting `MAX_VALIDATION_RMSE_RATIO` is optional (default no RMSE deterioration). Check the candidate review page.
+
+Manual commands from the project root:
 
 ```powershell
-python -m scripts.update_data
-```
-
-The update job downloads completed NYSE daily bars for 20 stocks and SPY, rebuilds the 196-feature panel, generates up to 120 forecasts (20 stocks × 6 horizons), records matured outcomes and updates the current paper portfolio valuation. It replaces the working CSV and NPZ, so retain the original snapshot separately.
-
-Refresh the website, open **Stock prediction**, select `Current paper trading` and click **View forecast**. Check the latest stored session and job status on **Data & model status**.
-
-This is a daily-data application, not a real-time quote feed. The latest completed US session is used; intraday data are not treated as completed bars. Actual returns for newly issued forecasts appear only after their target dates have passed and another successful data update has run.
-
-### Step 3 — Schedule the monthly portfolio allocation
-
-After the final NYSE trading session of the month has completed, run the data update first, then run:
-
-```powershell
+.\run_daily_jobs.bat
 python -m scripts.update_data
 python -m scripts.rebalance_portfolios
+python -m scripts.retrain_models --manual
 ```
 
-The stock paper account uses the 126-day forecast, monthly rebalancing, a 20% target weight cap and a 0.10% simulated fee per traded dollar. The command does nothing on non-month-end sessions; this is expected behavior.
+### Windows Task Scheduler (stock)
 
-On an eligible month-end, open **Stock portfolio** to inspect the new target allocations and planned execution. The next eligible open is simulated when its completed daily bar becomes available. Run `python -m scripts.update_data` again after that session has closed to reconcile the simulated fills and update holdings. Missed executions are skipped rather than backdated.
+If the named task is already registered and working, leave it unchanged. For a new local installation, open Windows PowerShell as administrator **under the intended Windows user**, change to the repository root and run the following once. It creates a new task only if one does not already exist.
 
-### Regular operation
+```powershell
+$name = "Investment Lab Daily Jobs"
+if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) { throw "Task already exists; inspect it instead." }
+$root = (Get-Location).Path
+if (!(Test-Path "$root\run_daily_jobs.bat") -or !(Test-Path "$root\.venv\Scripts\python.exe")) { throw "Open the project root and install dependencies first." }
+$action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\cmd.exe" -Argument ('/c "' + $root + '\run_daily_jobs.bat"') -WorkingDirectory $root
+$daily = New-ScheduledTaskTrigger -Daily -At 7am
+$logon = New-ScheduledTaskTrigger -AtLogOn -User (whoami)
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
+$principal = New-ScheduledTaskPrincipal -UserId (whoami) -LogonType Interactive
+Register-ScheduledTask -TaskName $name -Action $action -Trigger @($daily,$logon) -Settings $settings -Principal $principal
+```
 
-| When | Command |
-| --- | --- |
-| After each completed US trading session | `python -m scripts.update_data` |
-| After the final completed session of each month, following the data update | `python -m scripts.rebalance_portfolios` |
-| Whenever you want to view results | `python app.py` |
+The task requires a signed-in session. A logon trigger can run before 7 AM too; completed periods are deduplicated. A powered-off computer cannot run jobs. Wake timers depend on hardware and power settings. On later sign-in, the logon trigger attempts the job; missed-start recovery may also run after a delay. Network availability is not guaranteed.
 
-The commands can run while the website is closed. Successful jobs are not repeated for the same session or monthly period; failed jobs can be retried. No background scheduler is installed by starting Flask. Run these commands manually unless you have separately configured a scheduler.
+```powershell
+Get-ScheduledTaskInfo -TaskName "Investment Lab Daily Jobs"
+(Get-ScheduledTask -TaskName "Investment Lab Daily Jobs").Settings.StartWhenAvailable
+(Get-ScheduledTask -TaskName "Investment Lab Daily Jobs").Triggers
+Get-Content .\logs\jobs.log -Tail 20
+```
 
-Monthly candidate retraining is not part of normal use yet. `python -m scripts.retrain_models` is a month-end-only development command requiring an explicitly approved `MAX_VALIDATION_RMSE_RATIO`. It saves candidates for manual review and does not activate them automatically. Leave it unscheduled until the validation and activation procedure is approved.
+`LastTaskResult = 0` confirms process exit, not a fresh data update. Verify the latest job and session on the website. To test manually, use `Start-ScheduledTask -TaskName "Investment Lab Daily Jobs"`.
 
-## 6. Command reference
+### Crypto automation
 
-| Command | Purpose |
-| --- | --- |
-| `python -m venv .venv` | Create the local Python environment |
-| `.\.venv\Scripts\Activate.ps1` | Activate the environment |
-| `python -m pip install -r requirements.txt` | Install application dependencies |
-| `python -m pytest -q` | Run automated tests |
-| `python app.py` | Start the local web server |
-| `python -m scripts.check_stock_integration` | Verify the original model/data snapshot |
-| `python -m scripts.import_models models/stock/releases/original` | Activate the verified original models |
-| `python -m scripts.update_data` | Refresh data, forecasts and valuations |
-| `python -m scripts.rebalance_portfolios` | Plan the month-end paper allocation |
-| `python -m scripts.retrain_models` | Restricted candidate-training command; not for routine use |
-| `Ctrl+C` | Stop the running web server |
+`run_crypto_jobs.bat` and `python -m scripts.crypto_jobs` are separate entry points. They fail closed when `CRYPTO_ADAPTER_MODULE` is unset. Do not register a crypto scheduled task yet. Hourly decision timing, recovery of missed hours, retry and retraining rules are TBD. The partner must complete and verify the adapter before approving those settings. Both workflows log to shared `job_runs` with separate asset keys and lock files. SQLite still serializes writes; keep crypto persistence transactions short.
+
+## 6. GitHub collaboration
+
+Apply this update on a branch, run tests, review the diff and merge through a pull request. The partner can clone/pull the same repository; no separate full prototype archive is needed. Review `.gitignore` against existing tracked files. Git ignore does not untrack files already committed. Keep databases, credentials, logs, caches and large generated model/data artifacts out of source commits. Share required releases and dataset snapshots through an agreed artifact channel with hashes; do not remove any local required stock data. Do not push the personal paper account database. Both developers should use their own local database copy with the same schema.
 
 ## 7. Troubleshooting
 
-| Issue | What to check |
+| Issue | Action |
 | --- | --- |
-| `ModuleNotFoundError` | Activate `.venv` and reinstall requirements |
-| PowerShell blocks `Activate.ps1` | Use `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned`, then activate again |
-| Website does not open | Check the terminal for errors and confirm Flask is running at `127.0.0.1:5000` |
-| Historical forecast fails | Check the model files, raw CSV and NPZ, and choose a valid date after the training cutoff |
-| Original data checksum or parity check fails | Restore the untouched matching snapshot and reference files; check dependency versions before retrying |
-| Current forecast not available | Confirm all six horizons are active and the data update completed successfully |
-| Actual return shows `Pending` | The target session is not yet present in the stored data |
-| Chart is blank | Check internet access to the Plotly CDN; try refreshing the page |
-| Missing or invalid market sessions | Retry after the provider has published complete daily bars; do not fill with future prices |
-| `DateOutOfBounds` for `2016-01-01` | Use the corrected downloader from the latest source update; the first actual session was `2016-01-04` |
-| Historical adjusted prices were revised | Stop the update and reconcile the virtual-unit price basis before continuing; do not bypass the guard |
-| Rebalance command returns without changes | Confirm the latest completed session is the final trading session of the month |
-| Portfolio has no holdings | Check the allocation status and run a successful update after the planned execution session closes |
-| Job fails | Read the terminal traceback, the status page and `logs/jobs.log`; fix the error before retrying |
+| Missing module | Activate the intended `.venv`; install requirements |
+| PowerShell activation blocked | Use `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` then activate |
+| Original stock checksum mismatch | Restore exact original snapshot; do not bypass checks |
+| Forecast date beyond calendar | Check installed calendar range and latest code; do not substitute calendar days for sessions |
+| Missing market sessions | Retry after source data are complete; never fill with future data |
+| Stock portfolio remains in cash | Check pending allocation and next completed execution session |
+| No new jobs on weekend | The last successful period may already be processed |
+| Scheduler returns 0 but no new results | Check data date and job history, not only exit code |
+| Crypto empty | Expected until actual records and verified adapter are provided |
+| Charts missing | Check Plotly CDN and browser console |
+| Database migration fails | Stop jobs, preserve backup, inspect error; never delete ledger to fix it |
 
-To inspect recent job messages in PowerShell:
-
-```powershell
-Get-Content logs/jobs.log -Tail 30
-```
-
-Keep backups of `data/`, `models/` and the SQLite database. Stop the application and any running update jobs before copying the database. Do not delete the database to clear an error: it contains the paper account ledger, forecasts, active model registrations and job history.
+Keep [CRYPTO_INTEGRATION.md](CRYPTO_INTEGRATION.md) until integration acceptance. It may be archived or deleted afterward; move any ongoing setup/runtime instructions into this README first.

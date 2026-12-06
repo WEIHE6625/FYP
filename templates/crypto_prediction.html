@@ -1,7 +1,159 @@
 {% extends "base.html" %}
 {% block title %}Crypto prediction | Investment Lab{% endblock %}
 {% block content %}
-<h1>Crypto prediction</h1>
-<p class="subtitle">Independent cryptocurrency forecasting</p>
-<section class="panel"><h2>Model not connected</h2><p>{{ status }}</p></section>
+    <h1>Crypto prediction</h1>
+    <p class="subtitle">Hourly and daily forecasting · Target-specific model releases</p>
+    <form class="filters panel" method="get">
+        <label>
+            Cryptocurrency
+            <select name="symbol" data-submit-on-change>
+                {% for item in symbols %}
+                    <option {{ 'selected' if item == symbol }}>{{ item }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>
+            Forecast target
+            <select name="target" data-submit-on-change>
+                {% for key, label in targets.items() %}
+                    <option value="{{ key }}" {{ 'selected' if key == target }}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>
+            Forecast horizon
+            <select name="model_id">
+                <option value="">Select a registered model</option>
+                {% for item in models %}
+                    <option value="{{ item.model_id }}" {{ 'selected' if model and item.model_id == model.model_id }}>{{ item.horizon }} {{ item.horizon_unit }}{% if item.horizon != 1 %}s{% endif %} · {{ item.model_name }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>
+            Mode
+            <select name="mode">
+                <option value="latest" {{ 'selected' if mode == 'latest' }}>Latest saved</option>
+                <option value="historical" {{ 'selected' if mode == 'historical' }}>Historical saved</option>
+            </select>
+        </label>
+        <label>
+            Historical origin (UTC ISO)
+            <input name="origin" value="{{ origin }}" placeholder="2026-11-30T12:00:00+00:00">
+        </label>
+        <button type="submit">View forecast</button>
+    </form>
+    {% if model %}
+        <section class="panel">
+            <h2>Model information</h2>
+            <dl class="details">
+                <dt>Model</dt>
+                <dd>{{ model.model_name }}</dd>
+                <dt>Release</dt>
+                <dd>{{ model.release_id }}</dd>
+                <dt>Input window</dt>
+                <dd>{{ model.input_window }}</dd>
+                <dt>Training cutoff</dt>
+                <dd>{{ model.training_cutoff }}</dd>
+            </dl>
+        </section>
+    {% else %}
+        <p class="notice">{{ status }} Select an active imported model when available.</p>
+    {% endif %}
+    {% if history %}
+        <section class="panel">
+            <h2>Saved forecast</h2>
+            <p class="small muted">{{ history[0].origin_at }} → {{ history[0].target_at }}</p>
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Prediction (model units)</th>
+                            <th>Observed outcome</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>{{ history[0].prediction_json }}</td>
+                            <td>{{ history[0].actual_json or 'Pending' }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    {% endif %}
+    {% if view.chart %}
+        <section class="panel">
+            <div class="section-heading">
+                <h2>Price and forecast comparison</h2>
+                <div class="chart-switch">
+                    <button class="secondary active" type="button" id="line-chart-button" aria-pressed="true">Line</button>
+                    <button class="secondary" type="button" id="candle-chart-button" aria-pressed="false">Candlestick</button>
+                    <button class="secondary reset-chart" type="button" data-reset-chart="price" hidden>Reset view</button>
+                </div>
+            </div>
+            <p class="small muted">{{ view.description }} Scroll to zoom · Drag or Shift + scroll to pan when zoomed in.</p>
+            <div id="price-chart" class="chart"></div>
+            <script type="application/json" id="price-data">{{ view.chart|tojson }}</script>
+        </section>
+    {% endif %}
+    {% if view.probabilities %}
+        <section class="panel">
+            <h2>Class probabilities</h2>
+            <div class="stat-grid three">
+                {% for item in view.probabilities %}
+                    <div>
+                        <span>{{ item.label }}</span>
+                        <strong>{{ '%.2f%%'|format(item.pct) }}</strong>
+                    </div>
+                {% endfor %}
+            </div>
+        </section>
+    {% endif %}
+    <section class="panel">
+        <h2>Model evaluation</h2>
+        {% if metrics %}
+            <dl class="details">
+                {% for name, value in metrics.items() %}
+                    <dt>{{ name }}</dt>
+                    <dd>{{ value }}</dd>
+                {% endfor %}
+            </dl>
+        {% else %}
+            <p class="empty">No imported evaluation metrics.</p>
+        {% endif %}
+    </section>
+    <section class="panel">
+        <div class="section-heading">
+            <h2>Forecast history</h2>
+            {% if history %}
+                <a class="button secondary" href="{{ url_for('crypto.export', kind='forecasts', model_id=model.model_id) }}">Forecast CSV</a>
+            {% endif %}
+        </div>
+        {% if history %}
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Origin (UTC)</th>
+                            <th>Target (UTC)</th>
+                            <th>Prediction</th>
+                            <th>Actual</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in history %}
+                            <tr>
+                                <td>{{ row.origin_at }}</td>
+                                <td>{{ row.target_at }}</td>
+                                <td>{{ row.prediction_json }}</td>
+                                <td>{{ row.actual_json or 'Pending' }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="empty">No saved forecasts to display.</p>
+        {% endif %}
+    </section>
 {% endblock %}

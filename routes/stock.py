@@ -1,10 +1,16 @@
+import json
+
 from flask import Blueprint, render_template, request, abort
 import pandas as pd
 
 import config
 from database.connection import transaction
 from services.stock.backtest import run_backtest
+from services.stock.account import portfolio_status
+from services.stock.panel import load_panel
+from services.stock.workflow import preview_rebalance, verify_latest_panel
 from services.stock.history import forecast_metrics, historical_forecast, price_chart
+from services.stock.market_prices import market_price_data
 from services.trading.paper_broker import PaperBroker
 from services.trading.valuation import performance
 
@@ -58,7 +64,26 @@ def prediction() -> str:
         except (ValueError, OSError, KeyError) as exception:
             chart_error = str(exception)
 
-    return render_template("stock_prediction.html", symbol=symbol, horizon=horizon, tickers=config.TICKERS, horizons=config.HORIZONS, latest=latest, history=history, metrics=metrics, chart=chart, chart_error=chart_error, error=error, mode=mode, origin=origin, minimum_date=minimum_date, maximum_date=maximum_date)
+    return render_template("stock_prediction.html", symbol=symbol, horizon=horizon, tickers=config.TICKERS, horizons=config.HORIZONS, latest=latest, history=history, metrics=metrics, chart=chart, chart_error=chart_error, error=error, mode=mode, origin=origin, minimum_date=minimum_date, maximum_date=maximum_date, input_windows={key: value[0] for key, value in config.MODEL_CONFIGS.items()})
+
+
+# Display the latest cached observed market prices without generating a forecast.
+@routes.get("/prices")
+def market_prices() -> str:
+
+    tickers = config.TICKERS + [config.MARKET_TICKER]
+    symbol = request.args.get("symbol", "AAPL")
+    period = request.args.get("period", "1y")
+    if symbol not in tickers or period not in ("3m", "1y", "all"):
+        abort(400, "Unsupported stock or chart period.")
+
+    chart, error = None, None
+    try:
+        chart = market_price_data(symbol, period)
+    except (ValueError, OSError, KeyError) as exception:
+        error = str(exception)
+
+    return render_template("stock_prices.html", tickers=tickers, symbol=symbol, period=period, chart=chart, error=error)
 
 
 # Run an isolated historical simulation only when the user submits the settings.
@@ -89,12 +114,27 @@ def portfolio() -> str:
         rebalance = connection.execute("SELECT * FROM rebalances WHERE account_id=? ORDER BY rebalance_id DESC LIMIT 1", (account_id,)).fetchone()
         allocations = connection.execute("SELECT * FROM allocations WHERE rebalance_id=? ORDER BY target_weight DESC", (rebalance["rebalance_id"],)).fetchall() if rebalance else []
         trades = PaperBroker(connection).get_transactions(account_id, "")[-50:][::-1]
+        state = portfolio_status(connection, account_id)
+        history = [dict(row) for row in connection.execute("SELECT * FROM rebalances WHERE account_id=? ORDER BY rebalance_id DESC LIMIT 50", (account_id,))]
+        for row in history:
+            row["trigger"] = json.loads(row["strategy_details_json"] or "{}").get("trigger", "automatic")
+        flows = connection.execute("SELECT * FROM cash_flows WHERE account_id=? ORDER BY flow_id DESC", (account_id,)).fetchall()
+        net_capital = account["initial_cash"] + sum(row["amount"] for row in flows)
+        preview, preview_error = None, None
+        if request.args.get("preview") == "1":
+            try:
+                panel = load_panel()
+                verify_latest_panel(panel, state["cutoff"])
+                preview = preview_rebalance(connection, panel, account_id)
+            except (ValueError, OSError, RuntimeError, KeyError) as error:
+                preview_error = str(error)
 
     actual_weights = {}
     if holdings and equity and config.STOCK_RAW.exists():
         bars = pd.read_csv(config.STOCK_RAW, dtype={"date": str})
         prices = bars[bars["date"] == equity[-1]["valuation_date"]].set_index("ticker")["close"].to_dict()
-        if equity[-1]["equity"] > 0 and all(symbol in prices for symbol in holdings):
-            actual_weights = {symbol: quantity * prices[symbol] / equity[-1]["equity"] for symbol, quantity in holdings.items()}
+        if equity[-1]["holdings_value"] + cash > 0 and all(symbol in prices for symbol in holdings):
+            actual_weights = {symbol: quantity * prices[symbol] / (equity[-1]["holdings_value"] + cash) for symbol, quantity in holdings.items()}
 
-    return render_template("stock_portfolio.html", actual_weights=actual_weights, account=account, cash=cash, holdings=holdings, equity=equity, rebalance=rebalance, allocations=allocations, trades=trades, metrics=performance(equity, 252), chart_data=[dict(row) for row in equity])
+    marked_equity = cash + equity[-1]["holdings_value"] if equity else cash if not holdings else None
+    return render_template("stock_portfolio.html", state=state, history=history, flows=flows, net_capital=net_capital, marked_equity=marked_equity, preview=preview, preview_error=preview_error, actual_weights=actual_weights, account=account, cash=cash, holdings=holdings, equity=equity, rebalance=rebalance, allocations=allocations, trades=trades, metrics=performance(equity, 252), chart_data=[dict(row) for row in equity])

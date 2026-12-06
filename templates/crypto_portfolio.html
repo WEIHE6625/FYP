@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Crypto portfolio | Investment Lab{% endblock %}
 {% block content %}
-<h1>Crypto portfolio</h1>
-<p class="subtitle">Independent reinforcement-learning paper account</p>
-<section class="panel"><h2>Initial virtual capital</h2><div class="metric">${{ '{:,.2f}'.format(account.initial_cash) }}</div><p class="small muted">Provisional fee-free simulation assumption</p></section>
-<section class="panel"><h2>Policy not connected</h2><p>{{ status }}</p></section>
+    <h1>Crypto portfolio</h1>
+    <p class="subtitle">Long-only spot paper trading · PPO and buy-and-hold · USDT</p>
+    <p class="small muted">Funding, reset and manual trading controls are pending agreement. No real orders are supported.</p>
+    {% include 'crypto_run.html' %}
 {% endblock %}

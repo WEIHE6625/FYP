@@ -52,6 +52,9 @@ def initialize(path: Path | None = None) -> None:
     with transaction(path) as connection:
         connection.executescript((Path(__file__).parent / "schema.sql").read_text())
 
+        for migration in sorted((Path(__file__).parent / "migrations").glob("*.sql")):
+            connection.executescript(migration.read_text(encoding="utf-8"))
+
         for asset_type, strategy, fee_rate in [("stock", "max_sharpe", config.STOCK_FEE_RATE), ("crypto", "RL", config.CRYPTO_FEE_RATE)]:
             connection.execute("""
                 INSERT OR IGNORE INTO accounts (name,asset_type,trading_mode,broker_name,base_currency,initial_cash,strategy,strategy_config_json,created_at,status)

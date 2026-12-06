@@ -1,0 +1,8 @@
+{
+  "hashes": {
+    "data/raw/ohlcv_2016_2025.csv": "c240c0563fd93a3eb564eaf74265c312ec720d5c81321b153c02ba670f5b3d90",
+    "data/raw/model_tickers.json": "3262dfac6cf1173ac14079961fd4f8eb8a5715a255f9d048e2365f9bf11f98bb"
+  },
+  "source": "Yahoo Finance; adjusted OHLC and raw close; fresh snapshot",
+  "downloaded_utc": "2026-11-27T06:56:27.111642+00:00"
+}

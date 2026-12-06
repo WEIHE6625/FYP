@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Crypto backtesting | Investment Lab{% endblock %}
+{% block content %}
+    <h1>Crypto backtesting</h1>
+    <p class="subtitle">Saved frozen-policy historical replay · Separate from paper trading</p>
+    <p class="small muted">Research holdout: 1 September – 30 November 2026 (UTC). Replay implementation and selectable periods require partner integration.</p>
+    {% include 'crypto_run.html' %}
+{% endblock %}

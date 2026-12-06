@@ -1,36 +1,62 @@
 <!doctype html>
 <html lang="en" data-bs-theme="light">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{% block title %}Investment Lab{% endblock %}</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-    <script>try { document.documentElement.dataset.bsTheme = localStorage.getItem("investment-theme") === "dark" ? "dark" : "light"; } catch (error) {}</script>
-    <script defer src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
-    <script defer src="{{ url_for('static', filename='js/app.js') }}"></script>
-</head>
-<body>
-    <aside class="sidebar">
-        <a class="brand" href="{{ url_for('dashboard.dashboard') }}">Investment Lab</a>
-        <p class="muted small">Forecasting and portfolio research</p>
-        <nav aria-label="Main navigation">
-            <a class="{{ 'selected' if request.endpoint == 'dashboard.dashboard' }}" href="{{ url_for('dashboard.dashboard') }}">Dashboard</a>
-            <div class="nav-label">Stocks</div>
-            <a class="{{ 'selected' if request.endpoint == 'stock.prediction' }}" href="{{ url_for('stock.prediction') }}">Stock prediction</a>
-            <a class="{{ 'selected' if request.endpoint == 'stock.portfolio' }}" href="{{ url_for('stock.portfolio') }}">Stock portfolio</a>
-            <a class="{{ 'selected' if request.endpoint == 'stock.backtesting' }}" href="{{ url_for('stock.backtesting') }}">Stock backtesting</a>
-            <div class="nav-label">Crypto</div>
-            <a class="{{ 'selected' if request.endpoint == 'crypto.prediction' }}" href="{{ url_for('crypto.prediction') }}">Crypto prediction</a>
-            <a class="{{ 'selected' if request.endpoint == 'crypto.portfolio' }}" href="{{ url_for('crypto.portfolio') }}">Crypto portfolio</a>
-            <div class="nav-label">System</div>
-            <a class="{{ 'selected' if request.endpoint == 'dashboard.status' }}" href="{{ url_for('dashboard.status') }}">Data &amp; model status</a>
-        </nav>
-        <button id="theme-toggle" class="secondary theme-toggle" type="button">Dark mode</button>
-    </aside>
-    <main>
-        <header class="topbar"><span>Investment research</span><span class="mode-label">Simulation only</span></header>
-        {% block content %}{% endblock %}
-        <footer>Educational simulation · No real orders or guaranteed returns</footer>
-    </main>
-</body>
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>{% block title %}Investment Lab{% endblock %}</title>
+        <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+        <script>try { document.documentElement.dataset.bsTheme = localStorage.getItem("investment-theme") === "dark" ? "dark" : "light"; } catch (error) {}</script>
+        <script defer src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+        <script defer src="{{ url_for('static', filename='js/app.js') }}"></script>
+    </head>
+    <body>
+        <aside class="sidebar">
+            <a class="button secondary brand" href="{{ url_for('dashboard.dashboard') }}">Investment Lab</a>
+            <p class="muted small">Forecasting and portfolio research</p>
+            <nav aria-label="Main navigation">
+                <a class="button secondary {{ 'selected' if request.endpoint == 'dashboard.dashboard' }}" href="{{ url_for('dashboard.dashboard') }}">Dashboard</a>
+                <div class="nav-label">
+                    Stocks
+                </div>
+                <a class="button secondary {{ 'selected' if request.endpoint == 'stock.market_prices' }}" href="{{ url_for('stock.market_prices') }}">Stock prices</a>
+                <a class="button secondary {{ 'selected' if request.endpoint == 'stock.prediction' }}" href="{{ url_for('stock.prediction') }}">Stock prediction</a>
+                <a class="button secondary {{ 'selected' if request.endpoint == 'stock.portfolio' }}" href="{{ url_for('stock.portfolio') }}">Stock portfolio</a>
+                <a class="button secondary {{ 'selected' if request.endpoint == 'stock.backtesting' }}" href="{{ url_for('stock.backtesting') }}">Stock backtesting</a>
+                <div class="nav-label">
+                    Crypto
+                </div>
+                <a class="button secondary {{ 'selected' if request.endpoint == 'crypto.market_prices' }}" href="{{ url_for('crypto.market_prices') }}">Crypto prices</a>
+                <a class="button secondary {{ 'selected' if request.endpoint == 'crypto.prediction' }}" href="{{ url_for('crypto.prediction') }}">Crypto prediction</a>
+                <a class="button secondary {{ 'selected' if request.endpoint == 'crypto.portfolio' }}" href="{{ url_for('crypto.portfolio') }}">Crypto portfolio</a>
+                <a class="button secondary {{ 'selected' if request.endpoint == 'crypto.backtesting' }}" href="{{ url_for('crypto.backtesting') }}">Crypto backtesting</a>
+                <div class="nav-label">
+                    System
+                </div>
+                <a class="button secondary {{ 'selected' if request.endpoint == 'dashboard.status' }}" href="{{ url_for('dashboard.status') }}">Data &amp; model status</a>
+            </nav>
+        </aside>
+        <main>
+            <header class="topbar">
+                <span>Investment research</span>
+                <div class="topbar-actions">
+                    <span class="mode-label">Simulation only</span>
+                    <button id="theme-toggle" class="secondary theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode">
+                        <svg class="theme-icon theme-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="4"/>
+                            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/>
+                        </svg>
+                        <svg class="theme-icon theme-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z"/>
+                        </svg>
+                    </button>
+                </div>
+            </header>
+            {% for category, message in get_flashed_messages(with_categories=true) %}
+                <p class="notice {{ 'error' if category == 'error' else '' }}" role="status">{{ message }}</p>
+            {% endfor %}
+            {% block content %}
+            {% endblock %}
+            <footer>Educational simulation · No real orders or guaranteed returns</footer>
+        </main>
+    </body>
 </html>

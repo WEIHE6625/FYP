@@ -29,6 +29,10 @@ class PaperBroker:
 
         account = self.account(account_id)
         cash = account["initial_cash"]
+        cash += self.connection.execute("""
+            SELECT COALESCE(SUM(amount), 0) FROM cash_flows
+            WHERE account_id=? AND (? IS NULL OR effective_session<=substr(?,1,10))
+        """, (account_id, as_of, as_of)).fetchone()[0]
         holdings = {}
         fills = self.connection.execute("""
             SELECT o.symbol,o.side,f.quantity,f.notional_base,f.fee_base

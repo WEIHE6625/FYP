@@ -1,9 +1,205 @@
 {% extends "base.html" %}
 {% block title %}Data &amp; model status | Investment Lab{% endblock %}
 {% block content %}
-<h1>Data &amp; model status</h1>
-<p class="subtitle">Local market data, registered models and scheduled job history</p>
-<section class="panel"><h2>Stock market data</h2>{% if coverage %}<div class="stat-grid four"><div><span>First session</span><strong class="small-value">{{ coverage.start }}</strong></div><div><span>Latest stored session</span><strong class="small-value">{{ coverage.end }}</strong></div><div><span>Symbols including SPY</span><strong>{{ coverage.symbols }}</strong></div><div><span>Daily bars</span><strong>{{ '{:,}'.format(coverage.rows) }}</strong></div></div>{% else %}<p class="empty">No stored market data</p>{% endif %}<p class="small muted">Update from the terminal with <code>python -m scripts.update_data</code></p></section>
-<section class="panel"><h2>Registered stock models</h2>{% if models %}<div class="table-responsive"><table><thead><tr><th>Horizon (sessions)</th><th>Release</th><th>Training cutoff</th><th>Status</th></tr></thead><tbody>{% for model in models %}<tr><td>{{ model.horizon }}</td><td>{{ model.release_id }}</td><td>{{ model.training_cutoff }}</td><td>{{ model.status|capitalize }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="empty">No stock release registered. Historical research can use the original verified model files without activating a live release.</p>{% endif %}</section>
-<section class="panel"><h2>Automation history</h2>{% include 'job_table.html' %}</section>
+    <h1>Data &amp; model status</h1>
+    <p class="subtitle">Local market data, registered models and scheduled job history</p>
+    <section class="panel">
+        <h2>Stock market data</h2>
+        {% if coverage %}
+            <div class="stat-grid four">
+                <div>
+                    <span>First session</span>
+                    <strong class="small-value">{{ coverage.start }}</strong>
+                </div>
+                <div>
+                    <span>Latest stored session</span>
+                    <strong class="small-value">{{ coverage.end }}</strong>
+                </div>
+                <div>
+                    <span>Symbols including SPY</span>
+                    <strong>{{ coverage.symbols }}</strong>
+                </div>
+                <div>
+                    <span>Daily bars</span>
+                    <strong>{{ '{:,}'.format(coverage.rows) }}</strong>
+                </div>
+            </div>
+        {% else %}
+            <p class="empty">No stored market data</p>
+        {% endif %}
+        <form method="post" action="{{ url_for('actions.start_job', action='update') }}">
+            <input type="hidden" name="form_token" value="{{ form_token }}">
+            <button type="submit" {{ 'disabled' if stock_running else '' }}>Update market data</button>
+        </form>
+        <p class="small muted">Starts the daily data, forecast, valuation and due month-end jobs. Refresh to see progress.</p>
+    </section>
+    <section class="panel">
+        <h2>Registered stock models</h2>
+        {% if models %}
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Horizon (sessions)</th>
+                            <th>Release</th>
+                            <th>Training cutoff</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for model in models %}
+                            <tr>
+                                <td>{{ model.horizon }}</td>
+                                <td>{{ model.release_id }}</td>
+                                <td>{{ model.training_cutoff }}</td>
+                                <td>{{ model.status|capitalize }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="empty">No stock release registered. Historical research can use the original verified model files without activating a live release.</p>
+        {% endif %}
+    </section>
+    <section class="panel">
+        <h2>Model retraining and review</h2>
+        <form method="post" action="{{ url_for('actions.start_job', action='train') }}">
+            <input type="hidden" name="form_token" value="{{ form_token }}">
+            <button type="submit" {{ 'disabled' if stock_running else '' }}>Train candidate</button>
+        </form>
+        <p class="small muted">Monthly candidate training uses fixed configurations and mature targets. Independent 21-origin holdouts are required for every horizon. Metrics compare development fits; the saved candidate is then refitted through its cutoff. Approval never occurs automatically.</p>
+        {% for release, candidate in candidates.items() %}
+            <h2>{{ release }}</h2>
+            <p class="small muted">Refit cutoff {{ candidate.cutoff }}</p>
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Horizon</th>
+                            <th>Holdout origins</th>
+                            <th>Active RMSE</th>
+                            <th>Candidate RMSE</th>
+                            <th>Active MAE</th>
+                            <th>Candidate MAE</th>
+                            <th>Active DA (%)</th>
+                            <th>Candidate DA (%)</th>
+                            <th>Gate</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in candidate.rows %}
+                            <tr>
+                                <td>{{ row.horizon }}d</td>
+                                <td>{{ row.holdout_start }} – {{ row.holdout_end }} ({{ row.sample_count }})</td>
+                                {% for key in ['incumbent_rmse','validation_rmse','active_mae','candidate_mae','active_da','candidate_da'] %}
+                                    <td class="number">{{ '%.2f'|format(row[key]) if row[key] is defined and row[key] is not none else '—' }}</td>
+                                {% endfor %}
+                                <td>{{ 'Pass' if row.passed else 'Fail' }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="action-links">
+                <form method="post" action="{{ url_for('actions.model_action', release_id=release, action='approve') }}">
+                    <input type="hidden" name="form_token" value="{{ form_token }}">
+                    <button type="submit" {{ 'disabled' if candidate.rows|selectattr('passed')|list|length != 6 else '' }}>Approve candidate</button><button
+                        class="secondary" type="submit" formaction="{{ url_for('actions.model_action', release_id=release, action='reject') }}">Reject</button>
+                </form>
+            </div>
+        {% else %}
+            <p class="empty">No candidate awaiting review.</p>
+        {% endfor %}
+    </section>
+    <section class="panel">
+        <h2>Stock automation schedule</h2>
+        <dl class="details metric-details">
+            <dt>Windows task</dt>
+            <dd>{{ scheduler.status }}</dd>
+            <dt>Next scheduled run (local)</dt>
+            <dd>{{ scheduler.next_run or '—' }}</dd>
+            <dt>Last scheduler run (local)</dt>
+            <dd>{{ scheduler.last_run or '—' }}</dd>
+            <dt>Last task result</dt>
+            <dd>{{ scheduler.result if scheduler.result is defined else '—' }}</dd>
+            <dt>Last successful update (UTC)</dt>
+            <dd>{{ last_success or '—' }}</dd>
+        </dl>
+        {% if scheduler.program %}
+            <p class="small muted">Registered action: {{ scheduler.program }} {{ scheduler.arguments or '' }}</p>
+        {% endif %}
+        <p class="small muted">Register the named task using the README. Successful manual runs do not establish that scheduling is enabled.</p>
+    </section>
+    <section class="panel">
+        <h2>Crypto market data and models</h2>
+        <p class="small muted">{{ crypto_status }}</p>
+        {% if crypto_coverage %}
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Symbol</th>
+                            <th>Interval</th>
+                            <th>Completed bars</th>
+                            <th>Latest close (UTC)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in crypto_coverage %}
+                            <tr>
+                                <td>{{ row.symbol }}</td>
+                                <td>{{ row.interval }}</td>
+                                <td>{{ row.rows }}</td>
+                                <td>{{ row.last_close }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="empty">No imported crypto market bars.</p>
+        {% endif %}
+        {% if crypto_models %}
+            <div class="table-responsive">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Symbol</th>
+                            <th>Target</th>
+                            <th>Horizon</th>
+                            <th>Model</th>
+                            <th>Release</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in crypto_models %}
+                            <tr>
+                                <td>{{ row.symbol }}</td>
+                                <td>{{ row.target }}</td>
+                                <td>{{ row.horizon }} {{ row.horizon_unit }}</td>
+                                <td>{{ row.model_name }}</td>
+                                <td>{{ row.release_id }}</td>
+                                <td>{{ row.status }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="empty">No crypto models registered.</p>
+        {% endif %}
+        <p class="small muted">Independent crypto scheduler: exact trigger and missed-hour policy not approved.</p>
+    </section>
+    <section class="panel">
+        <div class="section-heading">
+            <h2>Automation history</h2>
+            <div class="heading-actions">
+                <a class="button secondary" href="{{ url_for('actions.export_stock', kind='job_runs') }}">Stock jobs CSV</a>
+                <a class="button secondary" href="{{ url_for('crypto.export', kind='jobs') }}">Crypto jobs CSV</a>
+            </div>
+        </div>
+        {% include 'job_table.html' %}
+    </section>
 {% endblock %}
