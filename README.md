@@ -18,7 +18,7 @@ FYP/
     crypto/raw/, crypto/processed/
   models/
     stock/releases/original/
-    crypto/manifest.example.json
+    crypto/         # Crypto models from the crypto-models-v1 GitHub release (not in Git)
   services/
     stock/          # Existing data, features, prediction, optimization, backtest, simulation
     crypto/         # Local release runtime, adapter and imported records
@@ -50,13 +50,13 @@ python -m pytest -q tests
 
 `requirements-crypto.txt` adds a CPU build of PyTorch (about 250 MB), which only the crypto paper-trading update needs for the M6 Kronos strategy. Leave it out if you only browse the pages and run backtests.
 
-2. Install the crypto model release. It is too large for Git (687 MB, mostly the fine-tuned Kronos weights), so it is attached to the GitHub release **crypto-models-v1** as `crypto_models.zip` (592 MB). While signed in to GitHub with access to the repository, open the repository's **Releases** page, download `crypto_models.zip` from **crypto-models-v1**, and extract it into `models\crypto\releases\`:
+2. Install the crypto model release. It is too large for Git (687 MB, mostly the fine-tuned Kronos weights), so it is attached to the GitHub release **crypto-models-v1** as `crypto_models.zip` (592 MB). While signed in to GitHub with access to the repository, open the repository's **Releases** page, download `crypto_models.zip` from **crypto-models-v1**, and extract it into `models\crypto\`:
 
 ```powershell
-Expand-Archive -Path $HOME\Downloads\crypto_models.zip -DestinationPath models\crypto\releases
+Expand-Archive -Path $HOME\Downloads\crypto_models.zip -DestinationPath models\crypto
 ```
 
-Afterwards `models\crypto\releases\lots_loss1.5_M3_M4_M6\manifest.json` must exist. Keep the folder name `lots_loss1.5_M3_M4_M6`, as the app and the paper-trading records identify the release by it. With the GitHub CLI, `gh release download crypto-models-v1 -p crypto_models.zip -R WEIHE6625/FYP` downloads the same file. The app checks every release file against the manifest's checksums, so do not edit or re-save files inside the folder.
+Afterwards `models\crypto\manifest.json` must exist, next to the `live`, `inputs`, `kronos`, `policies` and `scalers` folders. The ZIP holds both the forecasting models (prediction page and agent inputs) and the PPO agents. With the GitHub CLI, `gh release download crypto-models-v1 -p crypto_models.zip -R WEIHE6625/FYP` downloads the same file. The app checks every release file against the manifest's checksums, so do not edit or re-save files inside the folder.
 
 3. Load the crypto prices and start the paper portfolios, then start the website:
 
@@ -152,7 +152,7 @@ The current account uses the 126-session signal, monthly + manual Maximum Sharpe
 
 ### Local PPO release
 
-Place the exported release directory under `models/crypto/releases/<release_id>/`. Keep its files and checksum manifest together. Set `CRYPTO_RELEASE` in `.env` to select a specific directory. The app uses the newest release by default.
+The app loads the crypto release installed directly in `models/crypto/` (its `manifest.json` and model files). Keep the files and the checksum manifest together. The release id inside `manifest.json` (`lots_loss1.5_M3_M4_M6`) labels the paper-trading records.
 
 - **Prediction** uses the latest completed candle to run the release's selected model for each supported target and horizon. The crypto pages show the local release; the imported-records view of the adapter is reachable only with `?source=records`. Select the cryptocurrency and **Hourly** or **Daily**. Each target has a timeline of its configured horizons. Classification timelines show the most likely class. The historical replay table includes model names and validation scores alongside predictions and actuals. Live inputs are fetched on demand.
 - **Historical forecasts** expands to a Malaysia-time candle-close picker. Choose an hourly close at the top of an hour or pick a daily date to use that day's 8:00 AM MYT close. The app runs the frozen models on local features through that candle and displays actual outcomes from subsequent candles. Actuals are pending until the horizon ends and unavailable when the required local candles or class calibration are missing. The installed trend calibration was recovered from archived experiment reports and checked against the exported model hashes.
@@ -210,10 +210,10 @@ The exporter:
 - converts each PPO actor to NumPy arrays and checks it against `PPO.predict(deterministic=True)`;
 - replays the full holdout and compares every policy's final equity with notebook 02.
 
-The newest release is used unless `CRYPTO_RELEASE` in `.env` names a release folder. To share a release, zip its folder and attach the ZIP to a new GitHub release (keep it out of Git; `models/crypto/*` is ignored):
+Both export scripts write the new release straight into `models/crypto/`; `--force` replaces the one installed there. To share it, zip the contents of `models\crypto` and attach the ZIP to a new GitHub release (keep it out of Git; `models/*` is ignored apart from the stock release):
 
 ```powershell
-Compress-Archive -Path models\crypto\releases\<release_id> -DestinationPath crypto_models.zip
+Compress-Archive -Path models\crypto\* -DestinationPath crypto_models.zip
 ```
 
 ## 5. Automation

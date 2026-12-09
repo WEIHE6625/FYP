@@ -1,9 +1,0 @@
-{
-    "status": "example_not_a_release",
-    "release_id": null,
-    "files_sha256": {},
-    "forecasters": [],
-    "policies": [],
-    "runtime": {"python": null, "dependencies": null},
-    "notes": "Populate from actual verified partner artifacts. See CRYPTO_INTEGRATION.md. This file does not activate models."
-}

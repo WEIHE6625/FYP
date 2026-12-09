@@ -144,11 +144,11 @@ def main() -> None:
     parser.add_argument("--dataset", type=Path, default=ROOT / "rf-learning/_work/kaggle_upload/fyp-ppo-lots-inputs")
     parser.add_argument("--forecasts", type=Path, default=ROOT / "rf-learning/_work/kaggle_lots/local_forecasts")
     parser.add_argument("--selection", type=Path, help="forecast_selection.csv of the reference run (default: from run_config.json)")
-    parser.add_argument("--display", type=Path, help="Folder with live/ and dashboard_selection.csv for the prediction page (default: newest release that has them)")
+    parser.add_argument("--display", type=Path, help="Folder with live/ and dashboard_selection.csv for the prediction page (default: the installed release in models/crypto)")
     parser.add_argument("--loss-weight", type=float, default=1.5)
     parser.add_argument("--strategies", nargs="+", default=["B2", "M3", "M4", "M6"])
     parser.add_argument("--release-id")
-    parser.add_argument("--force", action="store_true", help="Replace an existing release with the same id")
+    parser.add_argument("--force", action="store_true", help="Replace the release installed in models/crypto")
     args = parser.parse_args()
 
     results = args.results.resolve()
@@ -192,15 +192,14 @@ def main() -> None:
 
     display = args.display
     if display is None:
-        candidates = sorted((p for p in config.CRYPTO_RELEASES.glob("*/live/models.json")), key=lambda p: p.stat().st_mtime, reverse=True)
-        display = candidates[0].parent.parent if candidates else None
+        display = config.CRYPTO_MODELS if (config.CRYPTO_MODELS / "live" / "models.json").is_file() else None
 
     release_id = args.release_id or f"lots_loss{weight:g}_{'_'.join(strategies)}_{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
-    target = config.CRYPTO_RELEASES / release_id
-    if target.exists() and not args.force:
-        raise FileExistsError(f"{target} exists. Use --force to replace it.")
-    config.CRYPTO_RELEASES.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=f".{release_id}.", dir=config.CRYPTO_RELEASES))
+    target = config.CRYPTO_MODELS
+    if (target / "manifest.json").exists() and not args.force:
+        raise FileExistsError(f"{target} already holds a release. Use --force to replace it.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=f".crypto-{release_id}.", dir=target.parent))
     try:
         for name in ("policies", "scalers", "inputs"):
             (staging / name).mkdir()

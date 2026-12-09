@@ -81,8 +81,8 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description="Export a crypto PPO evaluation as a dashboard release.")
     parser.add_argument("simulation", type=Path, help="Folder <training_run>/simulations/<evaluation> written by notebook 02")
-    parser.add_argument("--release-id", help="Folder name under models/crypto/releases (default: run and evaluation timestamps)")
-    parser.add_argument("--force", action="store_true", help="Replace an existing release with the same id")
+    parser.add_argument("--release-id", help="Release id stored in the manifest (default: run and evaluation timestamps)")
+    parser.add_argument("--force", action="store_true", help="Replace the release installed in models/crypto")
     args = parser.parse_args()
 
     simulation = args.simulation.resolve()
@@ -117,11 +117,11 @@ def main() -> None:
     market = read_market(Path(holdout["collection"]), start, end)
 
     release_id = args.release_id or f"{run.name}__{simulation.name}"
-    target = config.CRYPTO_RELEASES / release_id
-    if target.exists() and not args.force:
-        raise FileExistsError(f"{target} exists. Use --force to replace it.")
-    config.CRYPTO_RELEASES.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=f".{release_id}.", dir=config.CRYPTO_RELEASES))
+    target = config.CRYPTO_MODELS
+    if (target / "manifest.json").exists() and not args.force:
+        raise FileExistsError(f"{target} already holds a release. Use --force to replace it.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=f".crypto-{release_id}.", dir=target.parent))
     try:
         (staging / "policies").mkdir()
         (staging / "scalers").mkdir()
