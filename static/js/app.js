@@ -361,7 +361,7 @@ function drawCharts() {
 }
 
 // Crypto backtest, policy detail and forecast charts. Colors are fixed per strategy so pages read consistently.
-const STRATEGY_COLORS = {B1: "#84919b", B2: "#a8a6a0", M1: "#245b78", M2: "#34845e", M4: "#b7853a", M5: "#8a5a9e"};
+const STRATEGY_COLORS = {B1: "#84919b", B2: "#a8a6a0", M1: "#245b78", M2: "#34845e", M3: "#245b78", M4: "#b7853a", M5: "#8a5a9e", M6: "#8a5a9e"};
 const COIN_COLORS = {cash: "#c9ced3", BTC: "#d08b2c", ETH: "#5a6fb0", ADA: "#3a8f8a"};
 
 function drawCryptoCharts() {
@@ -385,7 +385,9 @@ function drawCryptoCharts() {
         renderChart("crypto-detail-equity", equityTraces, utcChartLayout(250, "Equity (USDT)"), name, group);
         const layout = utcChartLayout(300, "Share of equity (%)");
         layout.yaxis.range = [0, 100];
+        layout.legend.y = -0.5;  // Below the axis title on this shorter chart.
         renderChart("crypto-detail-weights", Object.entries(detail.weights).map(([asset, y]) => ({x, y, type: "scatter", mode: "lines", stackgroup: "weights", name: asset === "cash" ? "Cash" : asset, line: {width: 0.5, color: COIN_COLORS[asset]}})), layout, name, group);
+        if (detail.orders) drawOrders(detail.orders, name, group);
     }
 
     const forecast = readData("crypto-forecast-data");
@@ -405,6 +407,38 @@ function drawCryptoCharts() {
             trackLayout.yaxis.tickformat = ".0%";
         }
         renderChart("crypto-forecast-chart", traces, trackLayout, name, group);
+    }
+}
+
+// One chart per coin (their prices differ by orders of magnitude): the hourly price with the policy's buys (green, up)
+// and sells (red, down). Each point's tooltip gives the fill details.
+function signed(value) {
+    return `${value >= 0 ? "+" : "-"}${Math.abs(value).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+}
+
+function drawOrders(orders, name, group) {
+    const style = getComputedStyle(root);
+    const ring = style.getPropertyValue("--surface").trim();
+    const sides = {buy: {label: "Buy", color: style.getPropertyValue("--positive").trim(), symbol: "triangle-up"},
+                   sell: {label: "Sell", color: style.getPropertyValue("--negative").trim(), symbol: "triangle-down"}};
+    for (const [coin, series] of Object.entries(orders.prices)) {
+        const traces = [{x: series.times, y: series.price, type: "scatter", mode: "lines", name: coin, line: {color: COIN_COLORS[coin], width: 2},
+                         hovertemplate: `${coin} %{y:,.4f} USDT<br>%{x|%Y-%m-%d %H:%M} UTC<extra></extra>`}];
+        for (const [side, look] of Object.entries(sides)) {
+            const fills = orders.fills.filter(f => f.coin === coin && f.side === side);
+            traces.push({x: fills.map(f => f.filled_at), y: fills.map(f => f.price), type: "scatter", mode: "markers", name: look.label,
+                         marker: {color: look.color, symbol: look.symbol, size: 11, line: {color: ring, width: 1.5}},
+                         customdata: fills.map(f => [f.quantity, f.notional, f.fee, f.profit == null ? "-" : `${signed(f.profit)} USDT (${signed(f.profit_pct)}%)`]),
+                         hovertemplate: `<b>${look.label} ${coin}</b><br>%{x|%Y-%m-%d %H:%M} UTC<br>Quantity %{customdata[0]:.6f}<br>Fill price %{y:,.4f} USDT<br>Value %{customdata[1]:,.2f} USDT<br>Fee %{customdata[2]:.4f} USDT`
+                             + (side === "sell" && fills.some(f => f.profit != null) ? "<br>Profit %{customdata[3]}" : "") + "<extra></extra>"});
+        }
+        const layout = utcChartLayout(230, `${coin} (USDT)`, false);
+        layout.hovermode = "closest";
+        layout.hoverlabel = {align: "left"};
+        layout.margin.b = 56;
+        layout.xaxis.title.text = coin === "ADA" ? "Time (UTC)" : "";
+        layout.yaxis.tickformat = coin === "ADA" ? ",.4f" : ",.0f";
+        renderChart(`crypto-orders-${coin}`, traces, layout, name, group);
     }
 }
 

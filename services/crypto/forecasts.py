@@ -4,6 +4,7 @@ Market and external data are fetched on demand and kept in memory only (services
 """
 from functools import lru_cache
 from pathlib import Path
+import json
 import math
 
 import numpy as np
@@ -42,6 +43,21 @@ def _models(folder: Path) -> dict[str, LiveModel]:
 def models(release: Release) -> dict[str, LiveModel]:
 
     return _models(release.folder)
+
+
+@lru_cache(maxsize=4)
+def _inputs(folder: Path) -> dict[str, LiveModel]:
+
+    specs = json.loads((folder / "inputs" / "models.json").read_text(encoding="utf-8"))
+
+    return {spec["key"]: LiveModel(spec, folder / "inputs") for spec in specs}
+
+
+# Forecasters that feed the policies, keyed like the policy columns (e.g. BTC_triple_barrier_short). Releases of the
+# portfolio-level agent have none; their policies read the prediction-page model of the same coin, target and horizon.
+def input_models(release: Release) -> dict[str, LiveModel]:
+
+    return _inputs(release.folder) if (release.folder / "inputs" / "models.json").is_file() else {}
 
 
 # The horizon group of the 30 models that feed the PPO policies, marked on the page.

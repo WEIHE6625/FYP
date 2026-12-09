@@ -131,14 +131,27 @@ The current account uses the 126-session signal, monthly + manual Maximum Sharpe
 
 Place the exported release directory under `models/crypto/releases/<release_id>/`. Keep its files and checksum manifest together. Set `CRYPTO_RELEASE` in `.env` to select a specific directory. The app uses the newest release by default.
 
-- **Prediction** uses the latest completed candle to run the release's selected model for each supported target and horizon. Select the cryptocurrency and **Hourly** or **Daily**. Each target has a timeline of its configured horizons. Classification timelines show the most likely class. The historical replay table includes model names and validation scores alongside predictions and actuals. Live inputs are fetched on demand.
+- **Prediction** uses the latest completed candle to run the release's selected model for each supported target and horizon. The crypto pages show the local release; the imported-records view of the adapter is reachable only with `?source=records`. Select the cryptocurrency and **Hourly** or **Daily**. Each target has a timeline of its configured horizons. Classification timelines show the most likely class. The historical replay table includes model names and validation scores alongside predictions and actuals. Live inputs are fetched on demand.
 - **Historical forecasts** expands to a Malaysia-time candle-close picker. Choose an hourly close at the top of an hour or pick a daily date to use that day's 8:00 AM MYT close. The app runs the frozen models on local features through that candle and displays actual outcomes from subsequent candles. Actuals are pending until the horizon ends and unavailable when the required local candles or class calibration are missing. The installed trend calibration was recovered from archived experiment reports and checked against the exported model hashes.
 - **Portfolio** displays the latest saved local PPO paper portfolios. The benchmark and each strategy/seed have separate virtual holdings in `crypto_policies`, `crypto_equity` and `crypto_policy_fills`. Run `python -m scripts.update_crypto` to process completed hours. Opening the portfolio page is read-only.
 - **Backtesting** replays the policies over the date range supplied by the release. The backtest uses a separate simulation.
+- **Until yesterday** (backtesting checkbox) continues the replay after the research holdout through the end of yesterday (UTC days, so the day ends at 08:00 MYT). `python -m scripts.update_crypto` rebuilds those later hours from Binance with the release's own forecasters and saves them in `data/crypto_live/<release_id>.csv.gz`. Those hours use complete live on-chain and perpetual-futures data, whereas the research holdout files have no on-chain values from mid-2026 and no perpetual close for much of November. These days count fully in the backtest, but they are not part of the report's holdout results.
+
+The installed release `lots_loss1.5_M3_M4_M6` holds the three best per-lot agents of the report (section 5.7, Table 5.21): M3 (TP/Hold/SL), M4 (trend direction) and M6 (Kronos), each with seeds 42, 123 and 2026, trained with loss weight 1.5 in notebook 01_7b. A per-lot agent opens a separate lot with each buy (up to four per coin), sells each lot on its own once it is two hours old, and has no automatic stop-loss. Over the September–November 2026 holdout the dashboard replay reproduces the notebook's final equity for every seed (mean net return M3 −1.02%, M4 −1.27%, M6 −1.72%; buy and hold −27.48%). M6 reads forecasts from the fine-tuned Kronos models in the release's `kronos/` folder. Updating its paper portfolios therefore needs PyTorch (see `requirements-crypto.txt`); the pages and the backtest do not. Kronos samples one price path per forecast, so live M6 inputs are draws from the same model rather than the notebook's exact numbers. Each candle has its own fixed seed, so rerunning an update gives the same forecast.
 
 ### Imported crypto records
 
 This view reads the adapter's registered models, forecasts and saved runs from SQLite. See [the adapter contract](CRYPTO_INTEGRATION.md) for the import interface. The optional `python -m scripts.crypto_jobs` CLI runs that adapter when `CRYPTO_ADAPTER_MODULE` is configured.
+
+### Export a per-lot release (notebook 01_7b)
+
+After a loss-weight run of notebook 01_7b, package chosen strategies at one loss weight from the folder containing `app.py`, with the research environment (`stable-baselines3`, `torch`, `joblib`, `xgboost`):
+
+```powershell
+python -m scripts.export_lot_release --loss-weight 1.5 --strategies M3 M4 M6
+```
+
+By default it reads the run from `rf-learning/results/ppo_loss_weights`, the market data and Kronos weights from the Kaggle input folder `rf-learning/_work/kaggle_upload/fyp-ppo-lots-inputs`, and the holdout forecasts from `rf-learning/_work/kaggle_lots/local_forecasts`. It rebuilds the notebook's holdout frame and checks that the row count matches. It converts each policy and checks it against `PPO.predict`, and checks each XGBoost/PatchTST forecaster against the notebook 01_7a forecasts. It copies the prediction-page models of the newest release, then replays the holdout and compares every seed's final equity with `evaluation/metrics_by_seed.csv`. Choose strategies by their mean over seeds, not by the best seed.
 
 ### Export a new crypto release
 

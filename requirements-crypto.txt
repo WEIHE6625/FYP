@@ -4,3 +4,11 @@
 # Partner: add verified inference-only dependencies and exact supported Python version here.
 # PyTorch / chronos-forecasting / transformers / PEFT / Gymnasium / stable-baselines3
 # may be required depending on exported releases. GPU training is not part of this skeleton.
+
+# Kronos strategies of a per-lot release (M6) need these to update the paper portfolios
+# (python -m scripts.update_crypto). The web pages and the backtest do not; a CPU build of PyTorch is enough.
+torch>=2.4
+einops>=0.8
+huggingface_hub>=0.30
+safetensors>=0.4
+tqdm>=4.66

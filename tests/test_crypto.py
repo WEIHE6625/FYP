@@ -9,13 +9,24 @@ import pytest
 import config
 from services.crypto import backtest, bundle, forecasts, live_data
 from services.crypto.bundle import sha256_file
-from services.crypto.environment import COINS, SpotEnvironment, TradingConfig
+from services.crypto.environment import COINS, LotEnvironment, SpotEnvironment, TradingConfig
 from services.crypto.features import EXTERNAL_FEATURES, MARKET_FEATURES, engineer
 from services.crypto.live_models import save_patch
 from services.crypto.policy import NumpyPolicy
 
 OHLCV = ("open", "high", "low", "close", "volume")
 NO_RULES = TradingConfig(fee_rate=0, half_spread_rate=0, slippage_rate=0, min_trade=0, dead_zone=0)
+
+
+@pytest.fixture(autouse=True)
+def no_outcome_downloads(monkeypatch):
+
+    from services.crypto import prediction_grid
+
+    def offline(*args):
+        raise OSError("Network access is disabled in tests.")
+
+    monkeypatch.setattr(prediction_grid, "klines", offline)  # Tests that need later candles replace this.
 
 
 def market(hours: int = 80, moves: dict | None = None) -> pd.DataFrame:
@@ -73,6 +84,46 @@ def test_numpy_policy_round_trip(tmp_path):
     assert np.allclose(loaded.act(x), expected, atol=1e-5) and np.all(np.abs(loaded.act(x)) <= 1)
     with pytest.raises(ValueError):
         loaded.act(np.zeros(5))
+
+
+def test_lot_rules():
+
+    hour = pd.Timedelta(hours=1)
+    env = LotEnvironment(market(moves={("BTC", 4): 1.1}), ["feature"], NO_RULES, slots_per_coin=2, min_hold_hours=2)
+    observation = env.reset()
+    assert env.action_size == 3 + 6 and env.observation_size == 1 + 5 + 6 * 6 == len(observation)
+    buy_btc = np.array([0.5, 0, 0, 0, 0, 0, 0, 0, 0])
+    env.step(buy_btc)  # Lot 1: half the cash into BTC at the open of hour 1.
+    assert env.lots[0][0].lot_id == 1 and math.isclose(env.cash, 5_000)
+    env.step(np.r_[0.5, 0, 0, 1.0, 0, 0, 0, 0, 0])  # Lot 1 is one hour old: the sale is refused; lot 2 is bought.
+    assert env.lots[0][0] is not None and env.lots[0][1].lot_id == 2 and math.isclose(env.cash, 2_500)
+    observation, _ = env.step(np.r_[1.0, 0, 0, 0, 0, 0, 0, 0, 0])  # Both slots are taken: no third lot.
+    assert len(env.orders) == 2
+    lot = observation[6:12]
+    assert lot[0] == 1 and math.isclose(lot[3], np.log1p(3), rel_tol=1e-6) and lot[4] == 1 and math.isclose(lot[2], 0.0, abs_tol=1e-12)
+    env.step(np.r_[1.0, 0, 0, 0.5, 0, 0, 0, 0, 0])  # Half of lot 1 sold at the 10% higher open; no buy of BTC in the same hour.
+    sale = env.orders[-1]
+    assert sale["side"] == "sell" and sale["lot_id"] == 1 and math.isclose(sale["realised_pnl"], 0.5 * 50 * 10) and len(env.orders) == 3
+    assert math.isclose(env.lots[0][0].quantity, 25) and env.history[-1]["open_lots"] == 2
+
+    saved = json.loads(json.dumps(env.saved_lots()))
+    copy = LotEnvironment(market(moves={("BTC", 4): 1.1}), ["feature"], NO_RULES, slots_per_coin=2, min_hold_hours=2)
+    copy.reset(); copy.cursor = env.cursor
+    copy.restore(env.cash, saved, env.next_lot_id)
+    assert np.allclose(copy.observation(), env.observation()) and copy.next_lot_id == 3
+    with pytest.raises(ValueError):
+        env.step(np.r_[-0.5, 0, 0, 0, 0, 0, 0, 0, 0])  # Lot actions are in [0, 1].
+    assert env.lots[0][0].opened_at == env.times[1] and hour
+
+
+def test_numpy_policy_bounds(tmp_path):
+
+    rng = np.random.default_rng(3)
+    policy = NumpyPolicy([(rng.normal(size=(4, 6)), rng.normal(size=4))], (rng.normal(size=(15, 4)) * 5, rng.normal(size=15)), 0.0, 1.0)
+    policy.save(tmp_path / "lots.npz")
+    loaded = NumpyPolicy.load(tmp_path / "lots.npz")
+    action = loaded.act(rng.normal(size=6))
+    assert loaded.action_size == 15 and (loaded.low, loaded.high) == (0.0, 1.0) and action.min() >= 0 and action.max() <= 1
 
 
 def test_realized_targets():
@@ -251,13 +302,30 @@ def test_live_external_alignment(monkeypatch):
 
 
 # Catching up in several runs gives exactly the same portfolios as one continuous replay of the same hours.
-def test_paper_trading_catch_up_matches_one_replay(release, monkeypatch):
+def as_lot_release(folder) -> None:
+
+    rng = np.random.default_rng(5)
+    manifest = json.loads((folder / "manifest.json").read_text())
+    for strategy in manifest["strategies"]:
+        for seed in manifest["seeds"]:
+            NumpyPolicy([(rng.normal(size=(8, 1 + 5 + 72)), rng.normal(size=8))], (rng.normal(size=(15, 8)), rng.normal(size=15) - 0.5), 0.0, 1.0).save(folder / "policies" / f"{strategy}_seed{seed}.npz")
+    files = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file() and p.name != "manifest.json")
+    manifest.update(format=2, agent={"type": "lots", "slots_per_coin": 4, "min_hold_hours": 2, "sl_rate": None, "loss_weight": 1.5},
+                    labels={"B2": "Lots, market only", "M1": "Lots + log return"}, files={name: sha256_file(folder / name) for name in files})
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+    bundle._load.cache_clear(); bundle._policy.cache_clear()
+
+
+@pytest.mark.parametrize("lots", [False, True])
+def test_paper_trading_catch_up_matches_one_replay(release, monkeypatch, lots):
 
     from dataclasses import replace
 
     from database.connection import initialize
     from services.crypto import paper
 
+    if lots:
+        as_lot_release(release)
     initialize()
     frame = pd.read_csv(release / "frame.csv.gz")
     frame["open_time_utc"] = pd.to_datetime(frame.open_time_utc, utc=True)
@@ -267,17 +335,21 @@ def test_paper_trading_catch_up_matches_one_replay(release, monkeypatch):
     paper.update(start + pd.Timedelta(hours=1, minutes=30))  # Nothing new: no change.
     paper.update(start + pd.Timedelta(hours=40))
     paper.update(frame.open_time_utc.iloc[-1] + pd.Timedelta(hours=1, minutes=5))
+    from database.connection import transaction
+    with transaction() as connection:  # Saved hourly candles for the order chart.
+        connection.executemany("INSERT INTO crypto_bars (symbol,interval,open_at,close_at,open,high,low,close,volume) VALUES (?,?,?,?,?,?,?,?,?)",
+                               [(f"{coin}USDT", "1h", t.isoformat(), (t + pd.Timedelta(hours=1)).isoformat(), o, max(o, c), min(o, c), c, 1.0)
+                                for coin in COINS for t, o, c in zip(frame.open_time_utc, frame[f"{coin}_open"], frame[f"{coin}_close"])])
     view = paper.overview()
     assert view["started_at"] == f"{start + pd.Timedelta(hours=1):%Y-%m-%dT%H:%M:%SZ}"
 
     rel = bundle.load_release()
     window = lambda f: f.loc[f.open_time_utc.ge(start)].reset_index(drop=True)
     config_ = rel.trading_config(initial_capital=config.INITIAL_BALANCE)
-    expected = {("B1", -1): backtest.simulate(window(rel.frame), [], config_, None)[0].equity.iloc[-1]}
+    expected = {("B1", -1): backtest.simulate(rel, window(rel.frame), [], config_, None)[0].equity.iloc[-1]}
     for strategy in rel.strategies:
         for seed in rel.seeds:
-            expected[strategy, seed] = backtest.simulate(window(rel.scale(strategy)), rel.columns(strategy), config_, rel.policy(strategy, seed))[0].equity.iloc[-1]
-    from database.connection import transaction
+            expected[strategy, seed] = backtest.simulate(rel, window(rel.scale(strategy)), rel.columns(strategy), config_, rel.policy(strategy, seed))[0].equity.iloc[-1]
     with transaction() as connection:
         saved = {(r["strategy"], r["seed"]): r for r in connection.execute("SELECT * FROM crypto_policies")}
         for key, row in saved.items():
@@ -286,7 +358,41 @@ def test_paper_trading_catch_up_matches_one_replay(release, monkeypatch):
             assert last["marked_at"] == f"{frame.open_time_utc.iloc[-1] + pd.Timedelta(hours=1):%Y-%m-%dT%H:%M:%SZ}"
         fills = connection.execute("SELECT COUNT(*) FROM crypto_policy_fills").fetchone()[0]
     assert fills > 0 and view["strategy"] in rel.strategies and {row["strategy"] for row in view["summary"]} == {"B1", *rel.strategies}
+    assert rel.is_lots == lots and all((row["lots_json"] is not None) == lots for row in saved.values())
+    # The order chart holds every fill of the chosen seed, in time order, on the hourly prices from the first decision on.
+    with transaction() as connection:
+        own = connection.execute("SELECT COUNT(*) FROM crypto_policy_fills WHERE policy_id=?", (saved[view["strategy"], view["seed"]]["policy_id"],)).fetchone()[0]
+    orders = view["detail"]["orders"]
+    times = [f["filled_at"] for f in orders["fills"]]
+    assert len(times) == own and times == sorted(times) and len(view["fills"]) == min(own, 50)
+    btc = orders["prices"]["BTC"]
+    assert btc["times"][0] == view["started_at"] and btc["times"][-1] == view["valued_at"] and len(btc["times"]) == len(btc["price"])
+    assert set(times) <= set(btc["times"])
+    if lots:
+        assert view["labels"]["M1"] == "Lots + log return" and all(set(row["next_action"]) == set(COINS) for row in view["seeds"])
 
+
+
+# Latest trades show each sell's net profit against its own lot (buy and sell costs included) and "-" for buys.
+def test_backtest_sell_profit(release):
+
+    as_lot_release(release)
+    result = backtest.run_backtest()
+    key = next(k for k, orders in result["orders"].items() if k[0] != "B1" and orders.side.eq("sell").any())
+    detail = backtest.policy_detail(result, *key)
+    orders = result["orders"][key]
+    assert detail["has_profit"] and all((t["profit"] is None) == (t["side"] == "buy") for t in detail["trades"])
+    sell = orders.loc[orders.side.eq("sell")].iloc[0]
+    buy = orders.loc[orders.side.eq("buy") & orders.lot_id.eq(sell.lot_id)].iloc[0]
+    cost = sell.quantity * buy.price * (1 + release_fee(release))
+    row = next(t for t in detail["chart"]["orders"]["fills"] if t["side"] == "sell")
+    assert math.isclose(row["profit"], sell.quantity * sell.price - sell.fee - cost, rel_tol=1e-9, abs_tol=1e-9)
+    assert math.isclose(row["profit_pct"], 100 * row["profit"] / cost, rel_tol=1e-9)
+
+
+def release_fee(folder) -> float:
+
+    return json.loads((folder / "manifest.json").read_text())["trading"]["fee_rate"]
 
 def test_release_checksum_is_enforced(release):
 
@@ -318,6 +424,7 @@ def test_crypto_pages_render(release, monkeypatch):
     page = client.get("/crypto/backtesting?run=1&strategy=M1&seed=1")
     assert page.status_code == 200 and b"Strategy comparison" in page.data and b"crypto-detail-data" in page.data
     assert b'data-reset-chart="crypto-performance"' in page.data
+    assert b'id="crypto-orders-BTC"' in page.data and b'action="#detail"' in page.data and b'"orders": {"fills": [' in page.data
     page = client.get("/crypto/portfolio?source=release")
     assert page.status_code == 200 and b"Crypto portfolio" in page.data and b"scripts.update_crypto" in page.data
     page = client.get("/crypto/prediction?coin=BTC&interval=1h")
@@ -551,3 +658,60 @@ def test_scenario_path_uses_independent_1h_barrier_and_3h_trend(label, price):
         assert points[0]["price"] == pytest.approx(101)
         assert points[1]["break_before"] and 100 < points[1]["price"] <= 100.5
         assert "1h barrier point lies outside" in warnings[0]
+
+
+def test_replay_outcomes_continue_after_local_history(monkeypatch):
+
+    from services.crypto import prediction_grid
+
+    times = pd.date_range("2026-11-25", periods=6, freq="D", tz="UTC")
+    local = pd.DataFrame({"open_time_utc": times, "segment_id": 7, "close": np.arange(6.0) + 100})
+    later = pd.DataFrame({"open_time_utc": pd.date_range("2026-12-01", periods=8, freq="D", tz="UTC"), "close": np.arange(8.0) + 200})
+    calls = []
+
+    def fake(coin, interval, start, end):
+        calls.append((start, end))
+        return later.loc[later.open_time_utc.ge(start) & (later.open_time_utc + pd.Timedelta(days=1)).le(end)].reset_index(drop=True)
+
+    monkeypatch.setattr(prediction_grid, "_outcome_candles", fake)
+    frame, failed = prediction_grid._with_outcomes(local, "BTC", "1d", pd.Timestamp("2026-12-09", tz="UTC"))
+    assert not failed and calls == [(pd.Timestamp("2026-12-01", tz="UTC"), pd.Timestamp("2026-12-09", tz="UTC"))]
+    assert frame.open_time_utc.iat[-1] == pd.Timestamp("2026-12-08", tz="UTC") and frame.segment_id.nunique() == 1
+    assert prediction_grid._complete_window(frame, 0, 13, "1d") and len(local) == 6  # The cached local frame is unchanged.
+    unchanged, _ = prediction_grid._with_outcomes(local, "BTC", "1d", pd.Timestamp("2026-12-01", tz="UTC"))
+    assert unchanged is local and len(calls) == 1
+
+
+def test_backtest_until_yesterday_continues_after_the_holdout(release, monkeypatch, tmp_path):
+
+    from app import create_app
+    from services.crypto import extension
+
+    rel = bundle.load_release()
+    later = rel.frame.iloc[1:49].copy()
+    later["open_time_utc"] = rel.frame.open_time_utc.iat[-1] + pd.Timedelta(hours=1) * np.arange(1, 49)
+    monkeypatch.setattr(extension, "path", lambda release: tmp_path / "live" / f"{release.release_id}.csv.gz")
+    (tmp_path / "live").mkdir()
+    later.to_csv(tmp_path / "live" / "test-release.csv.gz", index=False)
+
+    holdout = backtest.run_backtest()
+    extended = backtest.run_backtest(until_yesterday=True)
+    assert extended["after_holdout"] and extended["hours"] == holdout["hours"] + 48 and extended["reference"] is None
+    assert extension.last_hour(rel) == later.open_time_utc.iat[-1] + pd.Timedelta(hours=1) == extension.last_full_day(rel)
+    assert extension.last_full_day(rel, pd.Timestamp("2026-09-08 15:00", tz="UTC")) == pd.Timestamp("2026-09-08", tz="UTC")  # Today is never included.
+    for key, history in holdout["histories"].items():  # The first hours are the same replay as the holdout backtest.
+        assert math.isclose(extended["histories"][key].equity.iat[holdout["hours"]], history.equity.iat[-1], rel_tol=1e-12), key
+
+    client = create_app().test_client()
+    page = client.get("/crypto/backtesting?run=1&until_yesterday=1&strategy=M1&seed=1")
+    assert page.status_code == 200 and b'name="until_yesterday" value="1" id="backtest-until-yesterday" checked data-yesterday="2026-09-08"' in page.data
+    assert b'<span class="toggle-date">8 Sep 2026</span>' in page.data and b'value="2026-09-08"' in page.data and b"Trades per seed: B1 " in page.data and b"Improvement vs B1" in page.data
+    assert b"Includes 2 days rebuilt from Binance" in page.data and b"Imported records" not in page.data
+    assert b"Imported records" not in client.get("/crypto/portfolio").data
+    chosen = backtest.run_backtest(start="2026-09-02", end="2026-09-08")  # An end date after the holdout needs no checkbox.
+    assert chosen["after_holdout"] and chosen["end"] == pd.Timestamp("2026-09-08", tz="UTC")
+    orders = backtest.policy_detail(chosen, *next(key for key in chosen["histories"] if key[0] != "B1"))["chart"]["orders"]
+    times = orders["prices"]["BTC"]["times"]  # Every fill sits on an hourly price point of the order chart.
+    assert orders["fills"] and {f["filled_at"] for f in orders["fills"]} <= set(times) and times[-1] == "2026-09-09T00:00:00Z"
+    with pytest.raises(ValueError, match="between 2026-09-01 and 2026-09-08"):
+        backtest.run_backtest(end="2026-09-09")

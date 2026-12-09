@@ -92,6 +92,23 @@ def _outcome_candles(coin: str, interval: str, start: pd.Timestamp, end: pd.Time
     return bars
 
 
+# Candles after the last row of `frame` up to `end`, downloaded from Binance, so a replay is scored up to the present
+# even when the local history stops earlier. Returns the extended frame and whether the download failed.
+def _with_outcomes(frame: pd.DataFrame, coin: str, interval: str, end: pd.Timestamp) -> tuple[pd.DataFrame, bool]:
+    start = frame["open_time_utc"].iat[-1] + STEP[interval]
+    if start + STEP[interval] > end:
+        return frame, False
+    try:
+        outcome = _outcome_candles(coin, interval, start, end)
+    except (OSError, ValueError, RuntimeError):
+        return frame, True
+    if outcome.empty:
+        return frame, False
+    frame = pd.concat([frame, outcome], ignore_index=True)
+    frame["segment_id"] = frame.open_time_utc.diff().ne(STEP[interval]).cumsum()
+    return frame, False
+
+
 @lru_cache(maxsize=1)
 def _archived_trend_calibration() -> dict:
     return json.loads((Path(__file__).parent / "trend_replay_calibration.json").read_text(encoding="utf-8"))
@@ -326,25 +343,26 @@ def forecast_grid(release: Release, coin: str, interval: str, origin: pd.Timesta
     inputs = frame.iloc[max(0, index + 1 - context):index + 1]
     position = np.array([len(inputs) - 1])
     close = float(frame["close"].iat[index])
-    if reconstructed:
-        # Later candles are read separately for evaluation, after the model inputs are fixed.
+    if is_replay:
+        # Later candles are read separately for evaluation, after the model inputs are fixed. Local history may end
+        # before the horizon (e.g. a daily replay near its last row), so missing candles come from Binance.
         horizon_end = origin + pd.Timedelta(hours=max(model.spec["hours"] for model in selected.values()))
         completed_end = min(horizon_end, now.floor("h" if interval == "1h" else "D"))
-        frame = frame.iloc[:index + 1]
+        if reconstructed:
+            frame = frame.iloc[:index + 1]
         if completed_end > origin:
-            try:
-                outcome = _outcome_candles(coin, interval, origin, completed_end)
-                if not outcome.empty:
-                    frame = pd.concat([frame, outcome], ignore_index=True)
-                    frame["segment_id"] = frame.open_time_utc.diff().ne(STEP[interval]).cumsum()
-            except (OSError, ValueError, RuntimeError):
-                outcome_error = True
+            frame, failed = _with_outcomes(frame, coin, interval, completed_end)
+            outcome_error = outcome_error or failed
         if interval == "1d" and completed_end > origin:
-            try:
-                reference = _outcome_candles(coin, "1h", origin - STEP["1h"], completed_end)
-                reference["segment_id"] = reference.open_time_utc.diff().ne(STEP["1h"]).cumsum()
-            except (OSError, ValueError, RuntimeError):
-                outcome_error = True
+            if reference is None or reference.empty:
+                try:
+                    reference = _outcome_candles(coin, "1h", origin - STEP["1h"], completed_end)
+                    reference["segment_id"] = reference.open_time_utc.diff().ne(STEP["1h"]).cumsum()
+                except (OSError, ValueError, RuntimeError):
+                    outcome_error = True
+            else:
+                reference, failed = _with_outcomes(reference, coin, "1h", completed_end)
+                outcome_error = outcome_error or failed
     cells = {}
     overlays = {}
     scenario_values = {}

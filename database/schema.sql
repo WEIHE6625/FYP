@@ -171,6 +171,8 @@ CREATE TABLE IF NOT EXISTS crypto_policies (
     qty_ada REAL NOT NULL CHECK(qty_ada >= 0),
     entered INTEGER NOT NULL DEFAULT 0,
     next_action_json TEXT,
+    lots_json TEXT,  -- Per-lot releases only: open lots per coin and slot.
+    next_lot_id INTEGER NOT NULL DEFAULT 1,
     UNIQUE(account_id, release_id, strategy, seed)
 );
 CREATE TABLE IF NOT EXISTS crypto_equity (

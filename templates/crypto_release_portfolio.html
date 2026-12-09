@@ -6,7 +6,6 @@
 {% block content %}
 <h1>Crypto portfolio</h1>
 <p class="subtitle">Paper trading · Hourly BTC, ETH and ADA · Every PPO strategy with its own 10,000 USDT{% if view and view.release %} · Release {{ view.release.release_id }}{% endif %}</p>
-{% include "crypto_source_links.html" %}
 {% if notice %}<p class="notice error" role="alert">{{ notice }}</p>{% endif %}
 {% if view and view.started %}
 {% set chosen = view.summary|selectattr('strategy', 'equalto', view.strategy)|first %}
@@ -25,7 +24,7 @@
         <div><span>Buy and hold</span><strong class="{{ 'positive' if b1.return_pct >= 0 else 'negative' }}">{{ pct(b1.return_pct) }}</strong></div>
         <div><span>Mean max drawdown</span><strong class="negative">{{ pct(chosen.drawdown_pct, false) }}</strong></div>
     </div>
-    <p class="small muted">{% if view.strategy == view.best %}Best strategy {{ 'so far by mean return' if view.ranked_by == 'live' else 'on the September–November research holdout, as nothing has traded yet' }}. {% endif %}Each strategy runs its {{ chosen.seeds }} trained seeds as separate portfolios; values are their mean. Every hour a policy sees the closed candle, the model forecasts and its own holdings, and trades at the next open: {{ '%.2f'|format(view.release.trading.fee_rate * 100) }}% fee, {{ '%.2f'|format((view.release.trading.half_spread_rate + view.release.trading.slippage_rate) * 100) }}% spread and slippage, a buy never lifts one coin above {{ '%.0f'|format(view.release.trading.max_coin_weight * 100) }}% of equity.</p>
+    <p class="small muted">{% if view.strategy == view.best %}Best strategy {{ 'so far by mean return' if view.ranked_by == 'live' else 'on the September–November research holdout, as nothing has traded yet' }}. {% endif %}Each strategy runs its {{ chosen.seeds }} trained seeds as separate portfolios; values are their mean. Every hour a policy sees the closed candle, the model forecasts and its own holdings, and trades at the next open: {{ '%.2f'|format(view.release.trading.fee_rate * 100) }}% fee, {{ '%.2f'|format((view.release.trading.half_spread_rate + view.release.trading.slippage_rate) * 100) }}% spread and slippage, a buy never lifts one coin above {{ '%.0f'|format(view.release.trading.max_coin_weight * 100) }}% of equity.{% if view.release.agent and view.release.agent.type == 'lots' %} Per-lot agent: each buy opens a lot (up to {{ view.release.agent.slots_per_coin }} per coin) that the policy sells on its own after {{ '%g'|format(view.release.agent.min_hold_hours) }} hours.{% endif %}</p>
 </section>
 <section class="panel">
     <h2>All strategies</h2>
@@ -67,21 +66,31 @@
     </table></div>
     <p class="small muted">Weights are shares of the portfolio value at the last closed candle (coin quantity below). The next action is the policy's decision on that candle; it fills at the next hourly open and appears here after that hour closes.</p>
 </section>
-<section class="panel">
+<section class="panel" id="strategy-detail">
     <div class="section-heading">
-        <h2>{{ view.strategy }} · seed {{ view.seed }}</h2>
+        <h2>{{ chosen.strategy }} · {{ chosen.label }} · seed {{ view.seed }}</h2>
         {{ reset_view('crypto-detail') }}
     </div>
+    <form class="filters detail-filters" method="get" action="#strategy-detail">
+        <input type="hidden" name="source" value="release">
+        <label>Strategy<select name="strategy" data-submit-on-change>{% for row in view.summary %}{% if row.strategy != 'B1' %}<option value="{{ row.strategy }}" {{ 'selected' if row.strategy == view.strategy }}>{{ row.strategy }} · {{ row.label }}{{ ' (best)' if row.strategy == view.best }}</option>{% endif %}{% endfor %}</select></label>
+        <label>Seed<select name="seed" data-submit-on-change>{% for row in view.seeds %}<option value="{{ row.seed }}" {{ 'selected' if row.seed == view.seed }}>{{ row.seed }}</option>{% endfor %}</select></label>
+        <noscript><button type="submit">Show</button></noscript>
+    </form>
     {{ chart_instructions(linked=true) }}
+    <h3>Orders on the price</h3>
+    <p class="small muted order-legend"><span class="order-key buy" aria-hidden="true">▲</span> Buy <span class="order-key sell" aria-hidden="true">▼</span> Sell · Hover a point for its time, quantity, fill price, value and fee. Lines are each coin's hourly price in USDT.</p>
+    {% for coin in ['BTC', 'ETH', 'ADA'] %}<div id="crypto-orders-{{ coin }}" class="order-chart" role="img" aria-label="{{ coin }} hourly price with {{ view.strategy }} seed {{ view.seed }} buys and sells"></div>{% endfor %}
+    <h3>Equity and holdings</h3>
     <div id="crypto-detail-equity" class="small-chart"></div>
     <div id="crypto-detail-weights" class="chart"></div>
     <script type="application/json" id="crypto-detail-data">{{ view.detail|tojson }}</script>
-    <h2>Latest fills of {{ view.strategy }}</h2>
+    <h3>Latest fills</h3>
     <div class="table-responsive"><table>
-        <thead><tr><th>Time (UTC)</th><th class="number">Seed</th><th>Coin</th><th>Side</th><th class="number">Quantity</th><th class="number">Fill price</th><th class="number">Value (USDT)</th><th class="number">Fee</th></tr></thead>
-        <tbody>{% for row in view.fills %}<tr><td>{{ row.filled_at[:16]|replace('T', ' ') }}</td><td class="number">{{ row.seed }}</td><td>{{ row.coin }}</td><td>{{ row.side }}</td><td class="number">{{ '%.6f'|format(row.quantity) }}</td><td class="number">{{ '{:,.4f}'.format(row.price) }}</td><td class="number">{{ money(row.notional) }}</td><td class="number">{{ '%.4f'|format(row.fee) }}</td></tr>{% else %}<tr><td colspan="8" class="empty">No fills yet.</td></tr>{% endfor %}</tbody>
+        <thead><tr><th>Time (UTC)</th><th>Coin</th><th>Side</th><th class="number">Quantity</th><th class="number">Fill price</th><th class="number">Value (USDT)</th><th class="number">Fee</th></tr></thead>
+        <tbody>{% for row in view.fills %}<tr><td>{{ row.filled_at[:16]|replace('T', ' ') }}</td><td>{{ row.coin }}</td><td><span class="side {{ row.side }}">{{ '▲ Buy' if row.side == 'buy' else '▼ Sell' }}</span></td><td class="number">{{ '%.6f'|format(row.quantity) }}</td><td class="number">{{ '{:,.4f}'.format(row.price) }}</td><td class="number">{{ money(row.notional) }}</td><td class="number">{{ '%.4f'|format(row.fee) }}</td></tr>{% else %}<tr><td colspan="7" class="empty">No fills yet.</td></tr>{% endfor %}</tbody>
     </table></div>
-    <p class="small muted">Latest 50 fills across this strategy's seeds. Paper trading only: no real orders are sent.</p>
+    <p class="small muted">Latest 50 fills of {{ view.strategy }} seed {{ view.seed }}. Paper trading only: no real orders are sent.</p>
 </section>
 {% elif not notice %}
 <section class="panel"><h2>Not started</h2><p class="empty">The first update starts these portfolios at the latest completed hour.</p></section>

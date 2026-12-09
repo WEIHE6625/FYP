@@ -393,6 +393,86 @@ p:last-child {
     min-width: 0;
 }
 
+/* "Until yesterday": a field-sized chip with a custom checkbox, sitting beside the date inputs. */
+.filters label.toggle-field {
+    flex: 0 1 auto;
+}
+
+.filters .toggle {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 40px;  /* Same height as the date and number inputs. */
+    padding: 0 12px;
+    border-radius: 6px;
+    background: var(--canvas);
+    color: var(--text);
+    font-size: 14px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color .15s, box-shadow .15s;
+}
+
+.filters .toggle:hover {
+    box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.filters .toggle:has(input:checked) {
+    background: var(--selected);
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.filters .toggle input[type="checkbox"] {
+    appearance: none;
+    flex: none;
+    display: grid;
+    place-content: center;
+    width: 16px;
+    height: 16px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 1.5px solid var(--muted);
+    border-radius: 4px;
+    background: var(--surface);
+    cursor: pointer;
+}
+
+.filters .toggle input[type="checkbox"]::before {
+    content: "";
+    width: 8px;
+    height: 4px;
+    margin-top: -2px;
+    border-left: 2px solid var(--button-text);
+    border-bottom: 2px solid var(--button-text);
+    transform: rotate(-45deg) scale(0);
+    transition: transform .12s ease-out;
+}
+
+.filters .toggle input[type="checkbox"]:checked {
+    border-color: var(--accent-button);
+    background: var(--accent-button);
+}
+
+.filters .toggle input[type="checkbox"]:checked::before {
+    transform: rotate(-45deg) scale(1);
+}
+
+.filters .toggle input[type="checkbox"]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.filters .toggle-date {
+    margin-left: 4px;
+    color: var(--secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.filters .toggle:has(input:checked) .toggle-date {
+    color: var(--accent);
+}
+
 .filters input:disabled {
     opacity: .55;
 }
@@ -810,4 +890,40 @@ dialog::backdrop {
         grid-template-columns: 1fr;
     }
 
+}
+
+/* Crypto portfolio: strategy and seed choice inside the detail section, the per-coin order charts and buy/sell colours. */
+.detail-filters {
+    padding: 0;
+    margin: 4px 0 16px;
+    box-shadow: none;
+    background: none;
+}
+
+.detail-filters label {
+    flex: 0 1 220px;
+}
+
+.order-chart {
+    min-height: 230px;
+}
+
+.order-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.order-key.buy, .side.buy {
+    color: var(--positive);
+}
+
+.order-key.sell, .side.sell {
+    color: var(--negative);
+}
+
+.side {
+    font-weight: 600;
+    white-space: nowrap;
 }

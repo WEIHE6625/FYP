@@ -6,7 +6,6 @@
 {% block content %}
 <h1>Crypto prediction</h1>
 <p class="subtitle">Live forecasts from the latest completed candle · Best validation model per horizon{% if release %} · Release {{ release.release_id }}{% endif %}</p>
-{% include "crypto_source_links.html" %}
 {% if options %}
 <form class="filters panel" method="get">
     <input type="hidden" name="source" value="release">

@@ -53,9 +53,7 @@ def crypto_source(*record_args: str) -> str:
         return source
     if any(arg in request.args for arg in record_args):
         return "records"
-    if any(arg in request.args for arg in ("coin", "horizon", "strategy", "seed", "run", "start", "end", "capital")):
-        return "release"
-    return "records"
+    return "release"  # The local PPO release is the dashboard's crypto source; imported records only by an explicit link.
 
 
 def selection() -> tuple[str, str]:
@@ -231,17 +229,21 @@ def release_prediction() -> str:
 # Replay every saved PPO policy over the holdout; never touches the paper account.
 def release_backtesting() -> str:
 
-    release, result, detail, error = None, None, None, None
+    release, result, detail, error, yesterday = None, None, None, None, None
     settings = {key: request.args.get(key, "") for key in ("start", "end", "capital")}
+    until_yesterday = request.args.get("until_yesterday") == "1"
     view_strategy, view_seed = request.args.get("strategy", "M1"), request.args.get("seed", type=int)
 
     try:
         release = load_release()
+        from services.crypto.extension import last_full_day
+
         first, last = release.period
+        yesterday = max(last, last_full_day(release)) - pd.Timedelta(days=1)  # Last whole UTC day with saved inputs.
         defaults = {"start": f"{first:%Y-%m-%d}", "end": f"{last - pd.Timedelta(days=1):%Y-%m-%d}", "capital": f"{release.manifest['trading']['initial_capital']:g}"}
         settings = {key: settings[key] or defaults[key] for key in defaults}
         if request.args.get("run") == "1":
-            result = run_backtest(settings["start"], settings["end"], settings["capital"])
+            result = run_backtest(settings["start"], settings["end"], settings["capital"], until_yesterday=until_yesterday)
             if view_strategy not in ("B1", *release.strategies):
                 view_strategy = release.strategies[0]
             view_seed = view_seed if view_seed in release.seeds else release.seeds[0]
@@ -249,7 +251,7 @@ def release_backtesting() -> str:
     except RELEASE_ERRORS as exception:
         error = str(exception)
 
-    return render_template("crypto_release_backtesting.html", source="release", release=release.manifest if release else None, settings=settings, result=result, detail=detail, labels=LABELS, view_strategy=view_strategy, view_seed=view_seed, error=error)
+    return render_template("crypto_release_backtesting.html", source="release", release=release.manifest if release else None, settings=settings, until_yesterday=until_yesterday, yesterday=yesterday, result=result, detail=detail, labels=release.labels if release else LABELS, view_strategy=view_strategy, view_seed=view_seed, error=error)
 
 
 # Display the local portfolios last saved by the crypto update CLI.
@@ -263,4 +265,4 @@ def release_portfolio() -> str:
     except RELEASE_ERRORS as exception:
         notice = str(exception)
 
-    return render_template("crypto_release_portfolio.html", source="release", view=view, notice=notice, labels=LABELS)
+    return render_template("crypto_release_portfolio.html", source="release", view=view, notice=notice, labels=view["labels"] if view else LABELS)

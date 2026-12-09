@@ -61,6 +61,13 @@ def initialize(path: Path | None = None) -> None:
         for migration in sorted((Path(__file__).parent / "migrations").glob("*.sql")):
             connection.executescript(migration.read_text(encoding="utf-8"))
 
+        # Columns added to crypto_policies for per-lot releases; older databases get them here.
+        policy_columns = {column["name"] for column in connection.execute("PRAGMA table_info(crypto_policies)")}
+        if "lots_json" not in policy_columns:
+            connection.execute("ALTER TABLE crypto_policies ADD COLUMN lots_json TEXT")
+        if "next_lot_id" not in policy_columns:
+            connection.execute("ALTER TABLE crypto_policies ADD COLUMN next_lot_id INTEGER NOT NULL DEFAULT 1")
+
         for asset_type, strategy, fee_rate in [("stock", "max_sharpe", config.STOCK_FEE_RATE), ("crypto", "RL", config.CRYPTO_FEE_RATE)]:
             connection.execute("""
                 INSERT OR IGNORE INTO accounts (name,asset_type,trading_mode,broker_name,base_currency,initial_cash,strategy,strategy_config_json,created_at,status)

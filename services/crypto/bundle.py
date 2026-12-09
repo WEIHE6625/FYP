@@ -8,10 +8,12 @@ import numpy as np
 import pandas as pd
 
 import config
-from services.crypto.environment import COINS, TradingConfig
+from services.crypto.environment import COINS, LotEnvironment, SpotEnvironment, TradingConfig
 from services.crypto.policy import NumpyPolicy
 
-BUNDLE_FORMAT = 1
+BUNDLE_FORMAT = 2  # 1: portfolio-level agent (notebook 01); 2 adds the per-lot agent (notebook 01_7b) and large model files.
+SUPPORTED_FORMATS = (1, 2)
+DEFAULT_LABELS = {"B1": "Buy and hold", "B2": "PPO market only", "M1": "PPO + log return", "M2": "PPO + MFE/MAE", "M4": "PPO + triple barrier", "M5": "PPO + trend direction"}
 
 
 # A frozen research run: PPO policies, scalers and the holdout replay data it was evaluated on.
@@ -62,6 +64,34 @@ class Release:
 
         return _scaled(self.folder, strategy)
 
+    @property
+    def agent(self) -> dict:
+
+        return self.manifest.get("agent") or {"type": "portfolio"}
+
+    @property
+    def is_lots(self) -> bool:
+
+        return self.agent["type"] == "lots"
+
+    @property
+    def labels(self) -> dict[str, str]:
+
+        return {**DEFAULT_LABELS, **self.manifest.get("labels", {})}
+
+    def environment(self, frame: pd.DataFrame, columns: list[str], config: TradingConfig) -> SpotEnvironment:
+
+        if self.is_lots:
+            return LotEnvironment(frame, columns, config, self.agent["slots_per_coin"], self.agent["min_hold_hours"])
+        return SpotEnvironment(frame, columns, config)
+
+    # Large model files (Kronos weights) are checked when first used, not on every page load.
+    def verify_model_files(self, prefix: str) -> Path:
+
+        _verify_model_files(self.folder, prefix, (self.folder / "manifest.json").stat().st_mtime_ns)
+
+        return self.folder / prefix
+
 
 def sha256_file(path: Path) -> str:
 
@@ -99,8 +129,11 @@ def load_release(release_id: str | None = None) -> Release:
 def _load(folder: Path, _version: int) -> Release:
 
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    if manifest.get("format") != BUNDLE_FORMAT or tuple(manifest.get("coins", ())) != COINS:
+    if manifest.get("format") not in SUPPORTED_FORMATS or tuple(manifest.get("coins", ())) != COINS:
         raise ValueError("Unsupported crypto release format or coin order.")
+    agent = manifest.get("agent") or {"type": "portfolio"}
+    if agent["type"] not in ("portfolio", "lots") or (agent["type"] == "lots" and agent.get("sl_rate") is not None):
+        raise ValueError("This crypto release uses an agent the dashboard cannot replay.")
     for name, expected in manifest["files"].items():
         if sha256_file(folder / name) != expected:
             raise ValueError(f"Crypto release file changed after export: {name}")
@@ -116,6 +149,18 @@ def _load(folder: Path, _version: int) -> Release:
     dashboard = pd.read_csv(folder / "dashboard_selection.csv", keep_default_na=False) if (folder / "dashboard_selection.csv").exists() else None
 
     return Release(folder, manifest, frame, market, forecasts, selection, reference, dashboard)
+
+
+@lru_cache(maxsize=16)
+def _verify_model_files(folder: Path, prefix: str, _version: int) -> None:
+
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    files = {name: digest for name, digest in manifest.get("model_files", {}).items() if name.startswith(prefix.rstrip("/") + "/")}
+    if not files:
+        raise FileNotFoundError(f"The crypto release has no model files under {prefix}.")
+    for name, expected in files.items():
+        if sha256_file(folder / name) != expected:
+            raise ValueError(f"Crypto release model file changed after export: {name}")
 
 
 @lru_cache(maxsize=64)
