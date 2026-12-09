@@ -2,7 +2,7 @@
 
 Run with the research environment (stable-baselines3, joblib, torch) from the folder containing app.py:
 
-    python -m scripts.export_lot_release --loss-weight 1.5 --strategies M3 M4 M6
+    python -m scripts.export_lot_release --loss-weight 1.5 --strategies B2 M3 M4 M6
 
 Inputs (defaults are the local copies used for the report):
   rf-learning/results/ppo_loss_weights                    trained policies, scalers, run_config.json and evaluation/
@@ -146,7 +146,7 @@ def main() -> None:
     parser.add_argument("--selection", type=Path, help="forecast_selection.csv of the reference run (default: from run_config.json)")
     parser.add_argument("--display", type=Path, help="Folder with live/ and dashboard_selection.csv for the prediction page (default: newest release that has them)")
     parser.add_argument("--loss-weight", type=float, default=1.5)
-    parser.add_argument("--strategies", nargs="+", default=["M3", "M4", "M6"])
+    parser.add_argument("--strategies", nargs="+", default=["B2", "M3", "M4", "M6"])
     parser.add_argument("--release-id")
     parser.add_argument("--force", action="store_true", help="Replace an existing release with the same id")
     args = parser.parse_args()

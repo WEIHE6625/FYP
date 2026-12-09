@@ -49,7 +49,7 @@
     <div id="crypto-equity-chart" class="chart"></div>
     <div id="crypto-drawdown-chart" class="small-chart"></div>
     <script type="application/json" id="crypto-backtest-data">{{ view.chart|tojson }}</script>
-    <p class="small muted">Means across seeds. Buy and hold (B1) bought one third of each coin at the first open and holds. ★ marks the default strategy.</p>
+    <p class="small muted">Means across seeds. Buy and hold (B1, dashed) bought one third of each coin at the first open and holds.{% if view.summary|selectattr('strategy', 'equalto', 'B2')|list %} B2 (dotted) is the same PPO agent with market data only, no forecasts: the baseline the forecast strategies must beat.{% endif %} ★ marks the default strategy.</p>
 </section>
 <section class="panel">
     <h2>{{ view.strategy }} seeds</h2>

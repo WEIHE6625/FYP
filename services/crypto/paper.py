@@ -192,14 +192,18 @@ def update(now: pd.Timestamp | None = None) -> dict:
         account = account_id(connection)
         saved = connection.execute("SELECT * FROM crypto_policies WHERE account_id=? AND release_id=?", (account, release.release_id)).fetchall()
     latest_closed = (now or pd.Timestamp.now(tz="UTC")).floor("h") - HOUR
-    if not saved:
-        frame = policy_frame(release, latest_closed - 6 * HOUR, now)
-        if frame.empty:
-            raise ValueError("No hour with all policy inputs available yet.")
-        start = frame.open_time_utc.iloc[-1]
+    missing = [p for p in policies if p not in {(row["strategy"], row["seed"]) for row in saved}]
+    if missing:
+        if saved:  # A strategy added to the release later starts with the others and catches up below.
+            start = pd.Timestamp(min(row["started_at"] for row in saved)) - HOUR
+        else:
+            frame = policy_frame(release, latest_closed - 6 * HOUR, now)
+            if frame.empty:
+                raise ValueError("No hour with all policy inputs available yet.")
+            start = frame.open_time_utc.iloc[-1]
         with transaction(write=True) as connection:
             connection.execute("UPDATE accounts SET strategy='PPO',strategy_config_json=? WHERE account_id=?", (json.dumps({**release.manifest["trading"], "initial_capital": config.INITIAL_BALANCE, "release_id": release.release_id}), account))
-            for strategy, seed in policies:
+            for strategy, seed in missing:
                 cursor = connection.execute("""INSERT OR IGNORE INTO crypto_policies(account_id,release_id,strategy,seed,initial_cash,started_at,last_candle,cash,qty_btc,qty_eth,qty_ada,entered,lots_json,next_lot_id)
                                                VALUES (?,?,?,?,?,?,?,?,0,0,0,0,?,1)""", (account, release.release_id, strategy, seed, config.INITIAL_BALANCE, _iso(start + HOUR), _iso(start), config.INITIAL_BALANCE, _empty_lots(release)))
                 if cursor.rowcount:
@@ -282,12 +286,12 @@ def overview(strategy: str | None = None, seed: int | None = None) -> dict:
                         "return_std": float(group.return_pct.std()) if len(group) > 1 else None, "drawdown_pct": _drawdown(mean_curve), "fills": float(group.fills.mean()), "fees": float(group.fees.mean()),
                         "invested_pct": float(100 * group.weights.map(lambda w: sum(w.values())).mean())})
     summary = pd.DataFrame(summary)
-    ppo = summary.loc[summary.strategy.ne("B1")]
+    ppo = summary.loc[~summary.strategy.isin(["B1", "B2"])]  # Candidates for the default view; B2 is the no-forecast baseline.
     trades_so_far = ppo.fills.sum() > 0 or (ppo.return_pct != 0).any()
     if trades_so_far:
         best = ppo.sort_values("return_pct", ascending=False).strategy.iloc[0]
     else:  # Nothing traded yet: rank by the research holdout.
-        holdout = release.reference.loc[release.reference.strategy.ne("B1")].groupby("strategy").net_return_pct.mean() if release.reference is not None else pd.Series(dtype=float)
+        holdout = release.reference.loc[~release.reference.strategy.isin(["B1", "B2"])].groupby("strategy").net_return_pct.mean() if release.reference is not None else pd.Series(dtype=float)
         best = holdout.idxmax() if len(holdout) else release.strategies[0]
     strategy = strategy if strategy in set(summary.strategy) else best
     members = by_policy.loc[by_policy.strategy.eq(strategy)]

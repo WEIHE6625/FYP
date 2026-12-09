@@ -361,7 +361,7 @@ function drawCharts() {
 }
 
 // Crypto backtest, policy detail and forecast charts. Colors are fixed per strategy so pages read consistently.
-const STRATEGY_COLORS = {B1: "#84919b", B2: "#a8a6a0", M1: "#245b78", M2: "#34845e", M3: "#245b78", M4: "#b7853a", M5: "#8a5a9e", M6: "#8a5a9e"};
+const STRATEGY_COLORS = {B1: "#84919b", B2: "#6b7680", M1: "#245b78", M2: "#34845e", M3: "#245b78", M4: "#b7853a", M5: "#8a5a9e", M6: "#8a5a9e"};
 const COIN_COLORS = {cash: "#c9ced3", BTC: "#d08b2c", ETH: "#5a6fb0", ADA: "#3a8f8a"};
 
 function drawCryptoCharts() {
@@ -370,7 +370,7 @@ function drawCryptoCharts() {
         const x = backtest.times;
         const name = "crypto-performance";
         const group = chartGroup(name, x, 0, 7200000);
-        renderChart("crypto-equity-chart", backtest.series.map(s => ({x, y: s.equity, type: "scatter", mode: "lines", name: `${s.strategy} ${s.label}`, line: {color: STRATEGY_COLORS[s.strategy], width: s.strategy === "B1" ? 2.5 : 1.8, dash: s.strategy === "B1" ? "dash" : "solid"}})), utcChartLayout(380, "Mean equity (USDT)"), name, group);
+        renderChart("crypto-equity-chart", backtest.series.map(s => ({x, y: s.equity, type: "scatter", mode: "lines", name: `${s.strategy} ${s.label}`, line: {color: STRATEGY_COLORS[s.strategy], width: s.strategy === "B1" ? 2.5 : 1.8, dash: {B1: "dash", B2: "dot"}[s.strategy] || "solid"}})), utcChartLayout(380, "Mean equity (USDT)"), name, group);
         renderChart("crypto-drawdown-chart", backtest.series.map(s => ({x, y: s.drawdown, type: "scatter", mode: "lines", name: s.strategy, showlegend: false, line: {color: STRATEGY_COLORS[s.strategy], width: 1.2}})), utcChartLayout(250, "Drawdown (%)", false), name, group);
         if (backtest.prices) renderChart("crypto-price-chart", Object.entries(backtest.prices).map(([coin, y]) => ({x, y, type: "scatter", mode: "lines", name: coin, line: {color: COIN_COLORS[coin], width: 1.5}})), utcChartLayout(250, "Price index (start = 100)"), name, group);
     }

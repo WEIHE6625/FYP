@@ -334,8 +334,13 @@ def test_paper_trading_catch_up_matches_one_replay(release, monkeypatch, lots):
     paper.update(start + pd.Timedelta(hours=1))  # Portfolios start at the candle opened at `start`, the last closed one.
     paper.update(start + pd.Timedelta(hours=1, minutes=30))  # Nothing new: no change.
     paper.update(start + pd.Timedelta(hours=40))
-    paper.update(frame.open_time_utc.iloc[-1] + pd.Timedelta(hours=1, minutes=5))
     from database.connection import transaction
+    added = bundle.load_release().strategies[0]
+    with transaction(write=True) as connection:  # As if this strategy were added to the release later: it starts with the others.
+        ids = [r[0] for r in connection.execute("SELECT policy_id FROM crypto_policies WHERE strategy=?", (added,))]
+        for table in ("crypto_policy_fills", "crypto_equity", "crypto_policies"):
+            connection.executemany(f"DELETE FROM {table} WHERE policy_id=?", [(i,) for i in ids])
+    paper.update(frame.open_time_utc.iloc[-1] + pd.Timedelta(hours=1, minutes=5))
     with transaction() as connection:  # Saved hourly candles for the order chart.
         connection.executemany("INSERT INTO crypto_bars (symbol,interval,open_at,close_at,open,high,low,close,volume) VALUES (?,?,?,?,?,?,?,?,?)",
                                [(f"{coin}USDT", "1h", t.isoformat(), (t + pd.Timedelta(hours=1)).isoformat(), o, max(o, c), min(o, c), c, 1.0)
@@ -359,6 +364,7 @@ def test_paper_trading_catch_up_matches_one_replay(release, monkeypatch, lots):
         fills = connection.execute("SELECT COUNT(*) FROM crypto_policy_fills").fetchone()[0]
     assert fills > 0 and view["strategy"] in rel.strategies and {row["strategy"] for row in view["summary"]} == {"B1", *rel.strategies}
     assert rel.is_lots == lots and all((row["lots_json"] is not None) == lots for row in saved.values())
+    assert len({row["started_at"] for row in saved.values()}) == 1 and any(key[0] == added for key in saved)
     # The order chart holds every fill of the chosen seed, in time order, on the hourly prices from the first decision on.
     with transaction() as connection:
         own = connection.execute("SELECT COUNT(*) FROM crypto_policy_fills WHERE policy_id=?", (saved[view["strategy"], view["seed"]]["policy_id"],)).fetchone()[0]
@@ -705,7 +711,7 @@ def test_backtest_until_yesterday_continues_after_the_holdout(release, monkeypat
     client = create_app().test_client()
     page = client.get("/crypto/backtesting?run=1&until_yesterday=1&strategy=M1&seed=1")
     assert page.status_code == 200 and b'name="until_yesterday" value="1" id="backtest-until-yesterday" checked data-yesterday="2026-09-08"' in page.data
-    assert b'<span class="toggle-date">8 Sep 2026</span>' in page.data and b'value="2026-09-08"' in page.data and b"Trades per seed: B1 " in page.data and b"Improvement vs B1" in page.data
+    assert b'<span class="toggle-date">8 Sep 2026</span>' in page.data and b'value="2026-09-08"' in page.data and b"Trades per seed: B1 " in page.data and b"Improvement vs B2" in page.data and b"<th class=\"number\">vs B2</th>" in page.data
     assert b"Includes 2 days rebuilt from Binance" in page.data and b"Imported records" not in page.data
     assert b"Imported records" not in client.get("/crypto/portfolio").data
     chosen = backtest.run_backtest(start="2026-09-02", end="2026-09-08")  # An end date after the holdout needs no checkbox.

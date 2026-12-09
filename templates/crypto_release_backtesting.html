@@ -42,7 +42,9 @@
 {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
 {% if result %}
 {% set b1 = result.summary|selectattr('strategy', 'equalto', 'B1')|first %}
-{% set ppo = result.summary|rejectattr('strategy', 'equalto', 'B1')|list %}
+{% set b2 = result.summary|selectattr('strategy', 'equalto', 'B2')|first %}
+{% set ppo = result.summary|rejectattr('strategy', 'in', ['B1', 'B2'])|list %}
+{% set base, base_key = (b2, 'excess_b2_pp_mean') if b2 else (b1, 'excess_b1_pp_mean') %}
 {% set best = ppo|sort(attribute='net_return_pct_mean', reverse=true)|first %}
 <section class="panel">
     <div class="section-heading"><h2>Backtest results</h2><span class="small muted">Trades per seed:{% for row in result.summary %} {{ row.strategy }} {{ '%.0f'|format(row.fills_mean) }}{{ ' ·' if not loop.last }}{% endfor %}</span></div>
@@ -50,7 +52,7 @@
         <div><span>Buy and hold return</span><strong class="{{ 'positive' if b1.net_return_pct_mean >= 0 else 'negative' }}">{{ pct(b1.net_return_pct_mean) }}</strong></div>
         <div><span>Best PPO strategy (mean)</span><strong title="{{ best.label }}">{{ best.strategy }}</strong></div>
         <div><span>Its mean return</span><strong class="{{ 'positive' if best.net_return_pct_mean >= 0 else 'negative' }}">{{ pct(best.net_return_pct_mean) }}</strong></div>
-        <div><span title="Best PPO mean return minus buy and hold, in percentage points">Improvement vs B1</span><strong class="{{ 'positive' if best.excess_b1_pp_mean >= 0 else 'negative' }}">{{ '%+.2f'|format(best.excess_b1_pp_mean) }} pp</strong></div>
+        <div><span title="Best PPO mean return minus {{ base.label }} ({{ base.strategy }}), in percentage points">Improvement vs {{ base.strategy }}</span><strong class="{{ 'positive' if best[base_key] >= 0 else 'negative' }}">{{ '%+.2f'|format(best[base_key]) }} pp</strong></div>
     </div>
     {% if result.after_holdout %}<p class="small muted">Includes {{ ((result.end - result.holdout_end).days + 1) }} days rebuilt from Binance ({{ result.holdout_end.strftime('%Y-%m-%d') }} to {{ result.end.strftime('%Y-%m-%d') }}).</p>{% endif %}
     {% if result.reference %}<p class="small muted">Replay check: {{ result.reference.compared }} runs match notebook {{ '01_7b' if release.agent and release.agent.type == 'lots' else '02' }} within {{ '%.4f'|format(result.reference.max_difference_usdt) }} USDT.</p>{% endif %}
@@ -65,12 +67,12 @@
     <div id="crypto-drawdown-chart" class="small-chart"></div>
     <div id="crypto-price-chart" class="small-chart"></div>
     <script type="application/json" id="crypto-backtest-data">{{ result.chart|tojson }}</script>
-    <p class="small muted">Lines average the seeds of each strategy. Drawdown is calculated per seed, then averaged. Coin prices are indexed to 100 at the start.</p>
+    <p class="small muted">Lines average the seeds of each strategy; B1 (buy and hold) is dashed{% if b2 %} and B2 (PPO without forecasts) dotted{% endif %}. Drawdown is calculated per seed, then averaged. Coin prices are indexed to 100 at the start.</p>
 </section>
 <section class="panel">
     <h2>Strategy comparison</h2>
     <div class="table-responsive"><table>
-        <thead><tr><th>Strategy</th><th class="number">Net return</th><th class="number">± seeds</th><th class="number">Before costs</th><th class="number">Max drawdown</th><th class="number">Sharpe</th><th class="number">Invested</th><th class="number">Fills</th><th class="number">Fees (USDT)</th><th class="number">vs buy and hold</th></tr></thead>
+        <thead><tr><th>Strategy</th><th class="number">Net return</th><th class="number">± seeds</th><th class="number">Before costs</th><th class="number">Max drawdown</th><th class="number">Sharpe</th><th class="number">Invested</th><th class="number">Fills</th><th class="number">Fees (USDT)</th><th class="number">vs {{ base.strategy }}</th></tr></thead>
         <tbody>{% for row in result.summary %}<tr>
             <td>{{ row.strategy }} · {{ row.label }}</td>
             <td class="number {{ 'positive' if row.net_return_pct_mean >= 0 else 'negative' }}">{{ pct(row.net_return_pct_mean) }}</td>
@@ -81,10 +83,10 @@
             <td class="number">{{ pct(row.mean_invested_pct_mean, false) }}</td>
             <td class="number">{{ num(row.fills_mean, '%.0f') }}</td>
             <td class="number">{{ num(row.fees_usdt_mean) }}</td>
-            <td class="number">{{ pct(row.excess_b1_pp_mean) }}</td>
+            <td class="number">{{ '—' if row.strategy == base.strategy else '%+.2f pp'|format(row[base_key]) }}</td>
         </tr>{% endfor %}</tbody>
     </table></div>
-    <p class="small muted">Means across seeds; "± seeds" is the standard deviation of net return. "vs buy and hold" is the percentage-point difference. Daily Sharpe, 365-day year, zero risk-free rate.</p>
+    <p class="small muted">Means across seeds; "± seeds" is the standard deviation of net return. "vs {{ base.strategy }}" is the percentage-point difference from {{ base.label }}{% if b2 %}, the same PPO agent without forecasts (seed by seed){% endif %}. Daily Sharpe, 365-day year, zero risk-free rate.</p>
 </section>
 <section class="panel">
     <h2>Each policy</h2>
@@ -136,6 +138,6 @@
 </section>
 {% endif %}
 {% elif release and not error %}
-<section class="panel"><h2>Historical replay</h2><p class="empty">Choose a date range and run the backtest to compare the PPO strategies with buy and hold.</p></section>
+<section class="panel"><h2>Historical replay</h2><p class="empty">Choose a date range and run the backtest to compare the PPO strategies with their baselines.</p></section>
 {% endif %}
 {% endblock %}
