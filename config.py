@@ -18,7 +18,6 @@ STOCK_PANEL = ROOT / "data/stock/processed/panel_features.npz"
 INITIAL_BALANCE = 10000.0
 STOCK_FEE_RATE = 0.001
 CRYPTO_FEE_RATE = 0.0
-CRYPTO_MODELS = ROOT / "models/crypto"  # The installed crypto release: manifest.json and its model files, directly in this folder.
 STOCK_START_DATE = "2016-01-01"
 TICKERS = [
     "AAPL", "MSFT", "AMZN", "GOOGL", "META",
