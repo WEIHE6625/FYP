@@ -1,5 +1,6 @@
 # Local environments and credentials
 .venv*/
+venv/
 .env
 .env.*
 !.env.example
@@ -7,21 +8,44 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ipynb_checkpoints/
+.cache/
+.claude/
+
 # Local runtime state
 logs/
-*.db
-*.db-wal
-*.db-shm
-*.db-journal
-*.sqlite
-*.sqlite3
-# Generated market data and partner model releases (share separately with checksums)
-data/stock/raw/*.csv
-data/stock/processed/*.npz
-data/crypto/raw/
-data/crypto/processed/
-models/crypto/releases/
-# Retain the original stock release; ignore generated candidates only
-models/stock/releases/*
-!models/stock/releases/original/
-!models/stock/releases/original/**
+*.db*
+*.sqlite*
+lightning_logs/
+
+# Keep generated market data local.
+/data/*
+!/data/stock/
+/data/stock/*
+!/data/stock/raw/
+!/data/stock/processed/
+/data/stock/raw/*
+!/data/stock/raw/model_tickers.json
+!/data/stock/raw/stock_manifest.json
+/data/stock/processed/*
+!/data/stock/processed/feature_list.csv
+
+# Track release metadata and the original stock model.
+/models/*
+!/models/manifest.example.json
+!/models/crypto/
+/models/crypto/*
+!/models/crypto/manifest.example.json
+!/models/stock/
+/models/stock/*
+!/models/stock/releases/
+/models/stock/releases/*
+!/models/stock/releases/original/
+!/models/stock/releases/original/**
+
+# Research workspace
+/rf-learning/
+/BTCUSDT/
+/ETHUSDT/
+/ADAUSDT/
+/results/
+/feature_selection/

@@ -14,6 +14,8 @@ def test_web_controls(tmp_path, monkeypatch) -> None:
 
     monkeypatch.setattr(config, "DATABASE_PATH", tmp_path / "web.db")
     monkeypatch.setattr(config, "ROOT", tmp_path)
+    monkeypatch.setattr(config, "CRYPTO_RELEASE", None)
+    monkeypatch.setattr(config, "CRYPTO_RELEASES", tmp_path / "releases")
     monkeypatch.setattr("routes.dashboard.scheduler_status", lambda: {"status": "Not registered", "next_run": None})
     application = create_app()
     application.config["TESTING"] = True

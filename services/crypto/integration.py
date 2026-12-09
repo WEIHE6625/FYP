@@ -28,6 +28,11 @@ def load_adapter() -> CryptoAdapter:
 def integration_status() -> str:
 
     if not config.CRYPTO_ADAPTER_MODULE:
-        return "Crypto automation is not configured. Only imported records are displayed."
+        return "Crypto adapter automation is disabled. Imported records and local PPO releases are managed separately."
 
     return "Crypto adapter configured. Verify release checksums, job history and model readiness before scheduling."
+
+
+def local_release_available() -> bool:
+
+    return bool(config.CRYPTO_RELEASE) or any(config.CRYPTO_RELEASES.glob("*/manifest.json"))

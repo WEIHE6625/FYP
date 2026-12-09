@@ -1,14 +1,16 @@
 {% extends "base.html" %}
+{% from "chart_controls.html" import price_switch, chart_instructions %}
 {% block title %}Crypto prices | Investment Lab{% endblock %}
 {% block content %}
     <h1>Crypto prices</h1>
-    <p class="subtitle">Binance spot market · Completed candles · UTC</p>
+    <p class="subtitle">Binance spot market · Completed candles · Malaysia time (MYT)</p>
+    <p class="small muted">Hourly candles refresh after each hour closes. Binance daily candles close at 8:00 AM MYT.</p>
     <form class="filters panel" method="get">
         <label>
             Cryptocurrency
             <select name="symbol" data-submit-on-change>
                 {% for item in symbols %}
-                    <option {{ 'selected' if item == symbol }}>{{ item }}</option>
+                    <option value="{{ item }}" {{ 'selected' if item == symbol }}>{{ item }}</option>
                 {% endfor %}
             </select>
         </label>
@@ -25,25 +27,34 @@
         <section class="panel">
             <div class="section-heading">
                 <h2>{{ symbol }} · {{ interval }} market price</h2>
-                <span class="small muted">Last completed candle: {{ chart.last_close_at }}</span>
+                <span class="small muted">Latest saved candle close: {{ closed_at.strftime('%Y-%m-%d %H:%M MYT') }}</span>
+            </div>
+            {% if stale %}
+                <p class="notice" role="status">The latest candle is awaiting a refresh. Showing saved prices.</p>
+            {% endif %}
+            <div class="stat-grid two">
+                <div>
+                    <span>Market close (USDT)</span>
+                    <strong>{{ '{:,.4f}'.format(chart.latest_close) }}</strong>
+                </div>
+                <div>
+                    <span>Change from previous displayed candle</span>
+                    <strong class="{{ 'positive' if chart.change_pct is not none and chart.change_pct > 0 else 'negative' if chart.change_pct is not none and chart.change_pct < 0 }}">{{ '%+.2f%%'|format(chart.change_pct) if chart.change_pct is not none else '—' }}</strong>
+                </div>
             </div>
             <div class="section-heading">
                 <h2>Price history</h2>
-                <div class="chart-switch">
-                    <button class="secondary active" type="button" id="line-chart-button" aria-pressed="true">Line</button>
-                    <button class="secondary" type="button" id="candle-chart-button" aria-pressed="false">Candlestick</button>
-                    <button class="secondary reset-chart" type="button" data-reset-chart="price" hidden>Reset view</button>
-                </div>
+                {{ price_switch() }}
             </div>
-            <p class="small muted">Scroll to zoom · Drag or Shift + scroll to pan when zoomed in</p>
-            <div id="price-chart" class="chart" aria-label="Observed cryptocurrency prices"></div>
+            {{ chart_instructions('price-chart-instructions') }}
+            <div id="price-chart" class="chart" aria-label="Observed cryptocurrency prices" aria-describedby="price-chart-instructions"></div>
             <script type="application/json" id="market-price-data">{{ chart|tojson }}</script>
             <p class="small muted">Latest 2,000 saved candles at most. Prices are in USDT, not live quotes.</p>
         </section>
     {% else %}
         <section class="panel">
             <h2>No stored candles</h2>
-            <p class="empty">{{ status }}</p>
+            <p class="empty">Prices will appear after the first successful Binance refresh.</p>
         </section>
     {% endif %}
 {% endblock %}

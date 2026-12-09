@@ -157,4 +157,3 @@ def review_candidate(connection: sqlite3.Connection, release_id: str, approve: b
     connection.execute("UPDATE model_versions SET status='retired' WHERE asset_type='stock' AND status='active'")
     connection.execute("UPDATE model_versions SET status='active' WHERE asset_type='stock' AND release_id=? AND status='candidate'", (release_id,))
     predict_latest(connection, panel)
-

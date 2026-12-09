@@ -9,7 +9,7 @@ from services.trading.paper_broker import PaperBroker
 from services.trading.valuation import performance
 from services.stock.automation import scheduler_status
 from services.stock.account import portfolio_status
-from services.crypto.integration import integration_status
+from services.crypto.integration import integration_status, local_release_available
 
 routes = Blueprint("dashboard", __name__)
 
@@ -35,6 +35,17 @@ def dashboard() -> str:
         stock_running = connection.execute("SELECT 1 FROM job_runs WHERE asset_type='stock' AND status='running' LIMIT 1").fetchone() is not None
         stock_id = connection.execute("SELECT account_id FROM accounts WHERE asset_type='stock' AND trading_mode='paper'").fetchone()[0]
         state = portfolio_status(connection, stock_id)
+
+    crypto["local_policy"] = None
+    if local_release_available():
+        try:
+            from services.crypto.paper import overview
+
+            view = overview()
+            if view["started"]:
+                crypto["local_policy"] = next(row for row in view["summary"] if row["strategy"] == view["best"])
+        except (ValueError, OSError, KeyError, RuntimeError):
+            pass  # Imported records and stock data can still be displayed.
 
     return render_template("dashboard.html", stock=next(account for account in accounts if account["asset_type"] == "stock"), crypto=crypto, jobs=jobs, state=state, stock_running=stock_running)
 

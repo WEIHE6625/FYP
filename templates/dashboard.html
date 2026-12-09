@@ -71,6 +71,13 @@
                 <strong>{{ crypto.runs }}</strong>
             </div>
         </div>
+        {% if crypto.local_policy %}
+            <div class="summary-line">
+                <span>Local PPO portfolio value: {{ '{:,.2f} USDT'.format(crypto.local_policy.equity) }}</span>
+                <span>Best local PPO strategy: {{ crypto.local_policy.strategy }} {{ crypto.local_policy.label }} · {{ '%+.2f%%'|format(crypto.local_policy.return_pct) }}</span>
+                <a href="{{ url_for('crypto.portfolio', source='release') }}">View PPO portfolios</a>
+            </div>
+        {% endif %}
         <p class="small muted">{{ crypto.status }}</p>
     </section>
     <section class="panel">

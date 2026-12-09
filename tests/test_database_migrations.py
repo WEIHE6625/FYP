@@ -20,3 +20,29 @@ def test_additive_migration(tmp_path):
             assert [tuple(row) for row in rows] == before[table]
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
         assert connection.execute("SELECT COUNT(*) FROM crypto_runs").fetchone()[0] == 0
+
+
+def test_legacy_ppo_fills_survive_adapter_migration(tmp_path):
+    path = tmp_path / "legacy-ppo.db"
+    schema_path = Path(__file__).resolve().parents[1] / "database/schema.sql"
+    legacy_schema = schema_path.read_text(encoding="utf-8").replace("crypto_policy_fills", "crypto_fills")
+    for column in ("    lots_json TEXT,  -- Per-lot releases only: open lots per coin and slot.\n", "    next_lot_id INTEGER NOT NULL DEFAULT 1,\n"):
+        legacy_schema = legacy_schema.replace(column, "")  # A database created before per-lot releases.
+    with transaction(path) as connection:
+        connection.executescript(legacy_schema)
+        connection.execute("INSERT INTO accounts VALUES (2,'Crypto paper','crypto','paper','paper','USD',10000,'PPO','{}','2026-12-01','active')")
+        connection.execute(
+            "INSERT INTO crypto_policies VALUES (1,2,'release','M1',42,10000,'2026-12-01','2026-12-01',9000,1,0,0,1,NULL)"
+        )
+        fill = (1, 1, "2026-12-01T01:00:00Z", "BTC", "buy", 1, 1000, 1000, 1, 0)
+        connection.execute("INSERT INTO crypto_fills VALUES (?,?,?,?,?,?,?,?,?,?)", fill)
+
+    initialize(path)
+    initialize(path)
+
+    with transaction(path) as connection:
+        assert tuple(connection.execute("SELECT * FROM crypto_policy_fills").fetchone()) == fill
+        assert "run_id" in {row["name"] for row in connection.execute("PRAGMA table_info(crypto_fills)")}
+        assert connection.execute("SELECT COUNT(*) FROM crypto_fills").fetchone()[0] == 0
+        assert {"lots_json", "next_lot_id"} <= {row["name"] for row in connection.execute("PRAGMA table_info(crypto_policies)")}
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []

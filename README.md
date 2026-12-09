@@ -1,6 +1,6 @@
 # Investment Lab
 
-A local research and educational application for stock and cryptocurrency forecasting, paper trading and historical backtesting. All money and orders are simulated. The stock backtesting page provides automatic research backtests and a separate interactive historical simulator. The crypto integration is prepared; it does not contain the partner's trained models or trading implementation.
+A local research and educational application for stock and cryptocurrency forecasting, paper trading and historical backtesting. All money and orders are simulated. The stock backtesting page provides automatic research backtests and a separate interactive historical simulator. The crypto pages support an exported local PPO release and records imported via the optional crypto adapter.
 
 ## 1. Architecture and folders
 
@@ -21,7 +21,7 @@ FYP/
     crypto/manifest.example.json
   services/
     stock/          # Existing data, features, prediction, optimization, backtest, simulation
-    crypto/         # Adapter contract and read-side records
+    crypto/         # Local release runtime, adapter and imported records
     trading/        # Existing stock execution and valuation services
   routes/           # Flask blueprints for dashboard, stocks, crypto, stock actions
   templates/        # Shared base and asset pages
@@ -35,19 +35,42 @@ The original stock algorithms, model artifacts and scheduled entry points remain
 
 ## 2. Install or apply the update
 
-Use the repository root (the folder containing `app.py`). For an existing installation, stop Flask and wait for both background jobs to finish. Back up your database using SQLite's backup facility or close all connections before copying the database and associated WAL files. Also keep the original historical stock snapshot and model releases separately. Extract the update ZIP into the root, retaining folder paths, and replace source files only. Review `git diff` before committing. No runtime data are included in the update.
+Work in the repository root (the folder containing `app.py`). Git holds the code only: databases, market data caches and trained crypto models are not committed, so a fresh copy needs the crypto model release from the repository's GitHub Releases page (step 2).
 
-Python 3.12 is recommended by the stock prototype; an already working environment can be retained. Python includes SQLite. The shared UI does not require Node.js. Internet is needed for market downloads and the Plotly CDN. The crypto inference runtime is **TBD** pending compatibility testing; do not blindly install the notebook environment over the stock environment.
+Use Python 3.12 or 3.13 on Windows. Python includes SQLite, and the UI does not need Node.js. Internet is needed for Binance and market downloads and for the Plotly CDN.
+
+1. Create the environment and run the tests:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python -m pytest -q
+python -m pip install -r requirements.txt -r requirements-crypto.txt
+python -m pytest -q tests
+```
+
+`requirements-crypto.txt` adds a CPU build of PyTorch (about 250 MB), which only the crypto paper-trading update needs for the M6 Kronos strategy. Leave it out if you only browse the pages and run backtests.
+
+2. Install the crypto model release. It is too large for Git (687 MB, mostly the fine-tuned Kronos weights), so it is attached to the GitHub release **crypto-models-v1** as `crypto_models.zip` (592 MB). While signed in to GitHub with access to the repository, open the repository's **Releases** page, download `crypto_models.zip` from **crypto-models-v1**, and extract it into `models\crypto\releases\`:
+
+```powershell
+Expand-Archive -Path $HOME\Downloads\crypto_models.zip -DestinationPath models\crypto\releases
+```
+
+Afterwards `models\crypto\releases\lots_loss1.5_M3_M4_M6\manifest.json` must exist. Keep the folder name `lots_loss1.5_M3_M4_M6`, as the app and the paper-trading records identify the release by it. With the GitHub CLI, `gh release download crypto-models-v1 -p crypto_models.zip -R WEIHE6625/FYP` downloads the same file. The app checks every release file against the manifest's checksums, so do not edit or re-save files inside the folder.
+
+3. Load the crypto prices and start the paper portfolios, then start the website:
+
+```powershell
+python -m scripts.update_crypto_prices
+python -m scripts.update_crypto
 python app.py
 ```
 
-Skip creation of `.venv` if it already works. Open http://127.0.0.1:5000. `Ctrl+C` stops Flask. `initialize()` runs `schema.sql` and the additive SQL migrations automatically; no manual SQL or database reset is needed. The legacy crypto placeholder account remains for backward compatibility but is not used by the new crypto pages.
+The first `update_crypto` starts every strategy's paper portfolio at the latest completed hour; later runs catch up the missed hours (section 5 sets this up to run every hour). The backtesting page works straight away, without either command.
+
+For an existing installation, stop Flask and wait for the background jobs to finish before updating. Back up the database with SQLite's backup facility, or close all connections before copying it with its WAL files.
+
+Skip creation of `.venv` if it already works. Open http://127.0.0.1:5000. `Ctrl+C` stops Flask. `initialize()` runs `schema.sql` and the additive SQL migrations automatically; no manual SQL or database reset is needed. The local PPO portfolios and adapter-imported runs have separate ledgers. Opening an older PPO database preserves its fills in the renamed policy ledger.
 
 Optional `.env` settings are documented in `.env.example`. Leave `CRYPTO_ADAPTER_MODULE` unset until the real adapter is verified. Both processes must use the same `DATABASE_PATH`. If setting a custom path, prefer an absolute path. Never commit credentials.
 
@@ -82,13 +105,15 @@ The theme toggle is at the top right. Tables scroll horizontally when necessary.
 | Stock prediction | Historical or latest saved return forecasts and input-window details |
 | Stock portfolio | Virtual funds, holdings, allocation preview, manual and monthly decisions |
 | Stock backtesting | Automatic backtesting and interactive historical portfolio simulation vs SPY and equal weight |
-| Crypto prices | Imported completed hourly/daily Binance candles |
-| Crypto prediction | Imported forecasts by symbol, target, registered horizon and release |
-| Crypto portfolio | Explicitly selected saved paper strategy/seed run |
-| Crypto backtesting | Explicitly selected saved historical replay run |
+| Crypto prices | Completed hourly/daily Binance spot candles in the local database |
+| Crypto prediction | Latest forecasts and historical replay, grouped by hourly or daily horizons |
+| Crypto portfolio | Local PPO paper portfolios or imported strategy/seed runs |
+| Crypto backtesting | Local holdout replay or imported historical replay runs |
 | Data & model status | Market coverage, model status, stock scheduler and asset-specific job history |
 
-Crypto pages display empty states until the partner imports real records. They do not yet fetch data, run inference, start trading or initiate backtests from the browser. The independent CLI adapter is the prepared integration boundary. No default crypto policy or funding rule has been selected.
+The crypto prediction, portfolio and backtesting pages show the installed local PPO release. Crypto prices reads the saved Binance spot candle cache.
+
+Stock and crypto use the same sidebar, theme, price-chart controls and linked performance charts. Crypto Prices and grouped Crypto Prediction display Malaysia time (MYT). Binance candle boundaries and database timestamps use UTC. Prices and balances are in USDT. Imported crypto records and local PPO portfolios use their own tables in the same SQLite file as the stock account. Portfolio pages read saved values. The crypto CLI handles updates.
 
 ### Stock historical forecast
 
@@ -113,7 +138,7 @@ The simulator saves one local run automatically in the additive `stock_simulatio
 
 The engine reuses the existing optimizer and fee-aware automatic-backtest fractional-unit execution. SPY invests at the first strategy execution and then holds; equal weight rebalances at the same execution dates (including manual decisions). To match external deposits and withdrawals, benchmark cash and units are proportionally scaled at the current close as synthetic subscriptions/redemptions without trading fees; these are not discretionary fills. Equity charts include funding; time-weighted returns, risk statistics and drawdown exclude funding. Annualization uses 252 sessions, as in the automatic stock backtest. The comparison is for interactive exploration, not a replacement for the original fixed research evaluation. Exports identify the original release and whether undo was used.
 
-No changes to the current stock account, crypto accounts, model release files or Task Scheduler are required. Run `python -m pytest -q` after applying the update. Pytest runs software verification, not investment jobs.
+No changes to the current stock account, crypto accounts, model release files or Task Scheduler are required. Run `python -m pytest -q tests` after applying the update. This command runs the application tests.
 
 ### Stock paper trading
 
@@ -124,6 +149,72 @@ No changes to the current stock account, crypto accounts, model release files or
 5. Fills are confirmed using the next eligible opening price once its completed bar is available. Missed execution opportunities are skipped rather than inventing past trades.
 
 The current account uses the 126-session signal, monthly + manual Maximum Sharpe decisions, 20% cap and 0.10% trading fee. Deposits/withdrawals require a current valuation, no pending allocation and a time before the next open. Withdrawals are limited to cash. Funding is excluded from investment returns. A new simulation archives the previous account history. Preview does not execute trades.
+
+### Local PPO release
+
+Place the exported release directory under `models/crypto/releases/<release_id>/`. Keep its files and checksum manifest together. Set `CRYPTO_RELEASE` in `.env` to select a specific directory. The app uses the newest release by default.
+
+- **Prediction** uses the latest completed candle to run the release's selected model for each supported target and horizon. The crypto pages show the local release; the imported-records view of the adapter is reachable only with `?source=records`. Select the cryptocurrency and **Hourly** or **Daily**. Each target has a timeline of its configured horizons. Classification timelines show the most likely class. The historical replay table includes model names and validation scores alongside predictions and actuals. Live inputs are fetched on demand.
+- **Historical forecasts** expands to a Malaysia-time candle-close picker. Choose an hourly close at the top of an hour or pick a daily date to use that day's 8:00 AM MYT close. The app runs the frozen models on local features through that candle and displays actual outcomes from subsequent candles. Actuals are pending until the horizon ends and unavailable when the required local candles or class calibration are missing. The installed trend calibration was recovered from archived experiment reports and checked against the exported model hashes.
+- **Portfolio** displays the latest saved local PPO paper portfolios. The benchmark and each strategy/seed have separate virtual holdings in `crypto_policies`, `crypto_equity` and `crypto_policy_fills`. Run `python -m scripts.update_crypto` to process completed hours. Opening the portfolio page is read-only.
+- **Backtesting** replays the policies over the date range supplied by the release. The backtest uses a separate simulation.
+- **Until yesterday** (backtesting checkbox) continues the replay after the research holdout through the end of yesterday (UTC days, so the day ends at 08:00 MYT). `python -m scripts.update_crypto` rebuilds those later hours from Binance with the release's own forecasters and saves them in `data/crypto_live/<release_id>.csv.gz`. Those hours use complete live on-chain and perpetual-futures data, whereas the research holdout files have no on-chain values from mid-2026 and no perpetual close for much of November. These days count fully in the backtest, but they are not part of the report's holdout results.
+
+The installed release `lots_loss1.5_M3_M4_M6` holds the three best per-lot agents of the report (section 5.7, Table 5.21): M3 (TP/Hold/SL), M4 (trend direction) and M6 (Kronos), plus the forecast-free baseline B2 (market data only), each with seeds 42, 123 and 2026, trained with loss weight 1.5 in notebook 01_7b. The backtest compares every strategy with B2 ("vs B2", "Improvement vs B2"); buy and hold (B1) remains the market benchmark. A per-lot agent opens a separate lot with each buy (up to four per coin), sells each lot on its own once it is two hours old, and has no automatic stop-loss. Over the September–November 2026 holdout the dashboard replay reproduces the notebook's final equity for every seed (mean net return M3 −1.02%, M4 −1.27%, M6 −1.72%, B2 −6.22%; buy and hold −27.48%). M6 reads forecasts from the fine-tuned Kronos models in the release's `kronos/` folder. Updating its paper portfolios therefore needs PyTorch (see `requirements-crypto.txt`); the pages and the backtest do not. Kronos samples one price path per forecast, so live M6 inputs are draws from the same model rather than the notebook's exact numbers. Each candle has its own fixed seed, so rerunning an update gives the same forecast. A strategy added to an installed release later (as B2 was) starts its paper portfolios at the same hour as the others and catches up on the next update.
+
+### Imported crypto records
+
+This view reads the adapter's registered models, forecasts and saved runs from SQLite. See [the adapter contract](CRYPTO_INTEGRATION.md) for the import interface. The optional `python -m scripts.crypto_jobs` CLI runs that adapter when `CRYPTO_ADAPTER_MODULE` is configured.
+
+### Export a per-lot release (notebook 01_7b)
+
+After a loss-weight run of notebook 01_7b, package chosen strategies at one loss weight from the folder containing `app.py`, with the research environment (`stable-baselines3`, `torch`, `joblib`, `xgboost`):
+
+```powershell
+python -m scripts.export_lot_release --loss-weight 1.5 --strategies B2 M3 M4 M6 --release-id lots_loss1.5_M3_M4_M6 --force
+```
+
+By default it reads the run from `rf-learning/results/ppo_loss_weights`, the market data and Kronos weights from the Kaggle input folder `rf-learning/_work/kaggle_upload/fyp-ppo-lots-inputs`, and the holdout forecasts from `rf-learning/_work/kaggle_lots/local_forecasts`. It rebuilds the notebook's holdout frame and checks that the row count matches. It converts each policy and checks it against `PPO.predict`, and checks each XGBoost/PatchTST forecaster against the notebook 01_7a forecasts. It copies the prediction-page models of the newest release, then replays the holdout and compares every seed's final equity with `evaluation/metrics_by_seed.csv`. Choose strategies by their mean over seeds, not by the best seed.
+
+### Export a new crypto release
+
+You only need this after retraining. The export needs the research environment (with `stable-baselines3`, `torch` and `joblib`); the app itself only needs NumPy and pandas to replay a release.
+
+1. Run notebook 01 (training), then notebook 02 (holdout simulation). Releases support only runs trained with the simplified rules; runs that used stop-loss or take-profit are rejected.
+2. At the end of notebook 02, save the replay inputs:
+
+```python
+# Save the replay inputs so scripts.export_crypto_bundle can package this evaluation for the dashboard.
+period, frame = next(iter(frames.items()))
+frame.to_csv(EVAL_DIR / "holdout_frame.csv.gz", index=False)
+start, end = PERIODS[period]
+forecasts = [read_forecast(row, start - HOUR, end)[0].rename(columns=lambda c: c.removeprefix(f"{row.key}_")).assign(key=row.key) for _, row in manifest.iterrows()]
+pd.concat(forecasts, ignore_index=True).to_csv(EVAL_DIR / "holdout_forecasts.csv.gz", index=False)
+```
+
+3. Select the best model for every coin, target and horizon and export it for live forecasts. Put notebooks 01 and 02 and the two result workbooks in one folder, then run from the folder containing `app.py`:
+
+```powershell
+python -m scripts.crypto_dashboard_forecasts <folder with the notebooks and workbooks> rf-learning\results\multi_asset_ppo_frozen_2024_2026\training_runs\<training run>\simulations\<simulation>
+```
+
+4. Export from the folder containing `app.py`:
+
+```powershell
+python -m scripts.export_crypto_bundle rf-learning\results\multi_asset_ppo_frozen_2024_2026\training_runs\<training run>\simulations\<simulation>
+```
+
+The exporter:
+
+- checks the training files against their saved checksums;
+- converts each PPO actor to NumPy arrays and checks it against `PPO.predict(deterministic=True)`;
+- replays the full holdout and compares every policy's final equity with notebook 02.
+
+The newest release is used unless `CRYPTO_RELEASE` in `.env` names a release folder. To share a release, zip its folder and attach the ZIP to a new GitHub release (keep it out of Git; `models/crypto/*` is ignored):
+
+```powershell
+Compress-Archive -Path models\crypto\releases\<release_id> -DestinationPath crypto_models.zip
+```
 
 ## 5. Automation
 
@@ -168,7 +259,25 @@ Get-Content .\logs\jobs.log -Tail 20
 
 ### Crypto automation
 
-`run_crypto_jobs.bat` and `python -m scripts.crypto_jobs` are separate entry points. They fail closed when `CRYPTO_ADAPTER_MODULE` is unset. Do not register a crypto scheduled task yet. Hourly decision timing, recovery of missed hours, retry and retraining rules are TBD. The partner must complete and verify the adapter before approving those settings. Both workflows log to shared `job_runs` with separate asset keys and lock files. SQLite still serializes writes; keep crypto persistence transactions short.
+**Binance price refresh.** Run `python -m scripts.update_crypto_prices` to populate the price chart for BTCUSDT, ETHUSDT and ADAUSDT. The first run loads up to 2,000 completed candles per symbol and interval. Later runs fetch newer candles, including missed candles within that window. Hourly and daily periods are recorded independently in `job_runs`. A successful period is skipped on subsequent calls. A failed refresh preserves saved prices and can retry.
+
+On Windows, register the separate price-only task from the project folder:
+
+```powershell
+.\scripts\register_crypto_price_task.ps1
+```
+
+The task runs at two minutes past every hour and at sign-in. Daily candles are fetched once per UTC day, normally at 08:02 Malaysia time. The task runs while the Windows user is signed in and can run with Flask closed. Use `-PythonPath` if the app uses a virtual environment outside the project. The job writes completed candles to the same `DATABASE_PATH` used by Flask. The prices page reads that cache whenever it is opened or reloaded.
+
+**PPO paper trading.** `python -m scripts.update_crypto` catches the paper portfolios up to the latest completed hour. To run it every hour, register its task from the project folder:
+
+```powershell
+.\scripts\register_crypto_paper_task.ps1
+```
+
+The task runs at five minutes past every hour (after the price task) and at sign-in, with the project `.venv`; pass `-PythonPath` for another environment. That environment needs `requirements-crypto.txt`, as M6 runs the Kronos models, and the script refuses one without PyTorch. Like the price task, it runs only while the Windows user is signed in. Hours missed while the computer was off are caught up on the next run. Check it with `Get-ScheduledTaskInfo -TaskName "Investment Lab Crypto Paper"`.
+
+**Adapter.** `run_crypto_jobs.bat` and `python -m scripts.crypto_jobs` run the separate, optional adapter when `CRYPTO_ADAPTER_MODULE` is configured. Adapter scheduling, decision timing and recovery rules are pending. The price task uses public data and has no adapter, PPO or credential dependency.
 
 ## 6. GitHub collaboration
 
@@ -186,7 +295,7 @@ Apply this update on a branch, run tests, review the diff and merge through a pu
 | Stock portfolio remains in cash | Check pending allocation and next completed execution session |
 | No new jobs on weekend | The last successful period may already be processed |
 | Scheduler returns 0 but no new results | Check data date and job history, not only exit code |
-| Crypto empty | Expected until actual records and verified adapter are provided |
+| Crypto empty | Check for an intact local release or imported records in the selected view |
 | Charts missing | Check Plotly CDN and browser console |
 | Database migration fails | Stop jobs, preserve backup, inspect error; never delete ledger to fix it |
 

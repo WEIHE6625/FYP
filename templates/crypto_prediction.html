@@ -1,14 +1,16 @@
 {% extends "base.html" %}
+{% from "chart_controls.html" import price_switch, chart_instructions %}
 {% block title %}Crypto prediction | Investment Lab{% endblock %}
 {% block content %}
     <h1>Crypto prediction</h1>
     <p class="subtitle">Hourly and daily forecasting · Target-specific model releases</p>
     <form class="filters panel" method="get">
+        <input type="hidden" name="source" value="records">
         <label>
             Cryptocurrency
             <select name="symbol" data-submit-on-change>
                 {% for item in symbols %}
-                    <option {{ 'selected' if item == symbol }}>{{ item }}</option>
+                    <option value="{{ item }}" {{ 'selected' if item == symbol }}>{{ item }}</option>
                 {% endfor %}
             </select>
         </label>
@@ -85,15 +87,12 @@
         <section class="panel">
             <div class="section-heading">
                 <h2>Price and forecast comparison</h2>
-                <div class="chart-switch">
-                    <button class="secondary active" type="button" id="line-chart-button" aria-pressed="true">Line</button>
-                    <button class="secondary" type="button" id="candle-chart-button" aria-pressed="false">Candlestick</button>
-                    <button class="secondary reset-chart" type="button" data-reset-chart="price" hidden>Reset view</button>
-                </div>
+                {{ price_switch() }}
             </div>
-            <p class="small muted">{{ view.description }} Scroll to zoom · Drag or Shift + scroll to pan when zoomed in.</p>
-            <div id="price-chart" class="chart"></div>
+            {{ chart_instructions('price-chart-instructions') }}
+            <div id="price-chart" class="chart" aria-label="Observed crypto price and forecast" aria-describedby="price-chart-instructions"></div>
             <script type="application/json" id="price-data">{{ view.chart|tojson }}</script>
+            <p class="small muted">{{ view.description }} Prices are in USDT.</p>
         </section>
     {% endif %}
     {% if view.probabilities %}

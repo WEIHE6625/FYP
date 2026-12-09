@@ -1,0 +1,128 @@
+{
+  "ADA_trend_direction_12h": {
+    "minimum_steps": 3,
+    "reference": "1h",
+    "sha256": "8318dabccd5953ef7eba23c6caef72dce9a71faa7922919b3f91951d991ab63e",
+    "step": 1,
+    "threshold": 3.704163335401745
+  },
+  "ADA_trend_direction_1d": {
+    "minimum_steps": 3,
+    "reference": "1h",
+    "sha256": "de5bffb391f5e6a49865c05c0438681ed5c2e22427237f6069f7af2110a90efd",
+    "step": 1,
+    "threshold": 5.579364538484507
+  },
+  "ADA_trend_direction_30d": {
+    "minimum_steps": 3,
+    "reference": "1d",
+    "sha256": "287747442c6d5722838bb96267a6475a53e62a5dc4e2e162a16ae3e540fc2592",
+    "step": 1,
+    "threshold": 6.549811738041395
+  },
+  "ADA_trend_direction_3h": {
+    "minimum_steps": 3,
+    "reference": "1h",
+    "sha256": "f133f3c04bd3e123916bbd864aa41cdf49911e2d1c7156c498f4474b43e54099",
+    "step": 1,
+    "threshold": 1.030129007207914
+  },
+  "ADA_trend_direction_6h": {
+    "minimum_steps": 3,
+    "reference": "1h",
+    "sha256": "0f67b983ab94580ea061b20adcebc4575ca1b5ffdf7b224c63dfe5f7c65888b8",
+    "step": 1,
+    "threshold": 2.3093545593009295
+  },
+  "ADA_trend_direction_7d": {
+    "minimum_steps": 3,
+    "reference": "1d",
+    "sha256": "5e00cf03b0f3d90efb3175857a04896c98b4522bf1046ac46f43420e92d1f41c",
+    "step": 1,
+    "threshold": 2.643870756974159
+  },
+  "BTC_trend_direction_12h": {
+    "minimum_steps": 3,
+    "reference": "1h",
+    "sha256": "ca082441fe74cdd67dff428f1c7313c872bf471b0693c95b33307a8f3c23b3e7",
+    "step": 1,
+    "threshold": 3.520895405897184
+  },
+  "BTC_trend_direction_1d": {
+    "minimum_steps": 3,
+    "reference": "1h",
+    "sha256": "cea38adaf7681c709d059cb8f74810133d99fc9ba5b2095059bdc3a494116140",
+    "step": 1,
+    "threshold": 5.403507272294345
+  },
+  "BTC_trend_direction_30d": {
+    "minimum_steps": 3,
+    "reference": "1d",
+    "sha256": "21484a2a387cd3c8a79b5d8a576acfdcf1c09fc660510f8357093a37c1bc053d",
+    "step": 1,
+    "threshold": 6.189446243596565
+  },
+  "BTC_trend_direction_3h": {
+    "minimum_steps": 3,
+    "reference": "1h",
+    "sha256": "18b4be779a1bc1078b51597cb7ef08581f59c90b3abc74b87bed199c6b0421a8",
+    "step": 1,
+    "threshold": 1.0155043357457325
+  },
+  "BTC_trend_direction_6h": {
+    "minimum_steps": 3,
+    "reference": "1h",
+    "sha256": "89a547cf76a15b4c4a080658f56b80a669dd160475848900d1b81e74961b3f30",
+    "step": 1,
+    "threshold": 2.234165860724021
+  },
+  "BTC_trend_direction_7d": {
+    "minimum_steps": 3,
+    "reference": "1d",
+    "sha256": "8b4249d44c24bb3dc5d3d7248d92c1d230cc2105233e774b68580a6a8ab68a12",
+    "step": 1,
+    "threshold": 2.6445904249837326
+  },
+  "ETH_trend_direction_12h": {
+    "minimum_steps": 3,
+    "reference": "1h",
+    "sha256": "2df2a74e86d30108e8b38d91718a3f10d9822efb6b817acdea28dd3a523426e3",
+    "step": 1,
+    "threshold": 3.629262091707963
+  },
+  "ETH_trend_direction_1d": {
+    "minimum_steps": 3,
+    "reference": "1h",
+    "sha256": "f00eb06cadbb6a659ac66b90685572e99947ed5bb5b6a4dd8d73c98deead577d",
+    "step": 1,
+    "threshold": 5.5853956663949855
+  },
+  "ETH_trend_direction_30d": {
+    "minimum_steps": 3,
+    "reference": "1d",
+    "sha256": "de7ce2ddb424d4f00dd84bc34906a9548a0fbff2a25e3c4787101d4c1106fb06",
+    "step": 1,
+    "threshold": 6.471924964660412
+  },
+  "ETH_trend_direction_3h": {
+    "minimum_steps": 3,
+    "reference": "1h",
+    "sha256": "70468fdc7338550732c65847b95d12cb2edf3e79da2568f7253abc4ec500490d",
+    "step": 1,
+    "threshold": 1.0383309995790047
+  },
+  "ETH_trend_direction_6h": {
+    "minimum_steps": 3,
+    "reference": "1h",
+    "sha256": "f15d232ea395726ca5833e35bbfbdd49c7082dc681700dbeb0fd59068958520e",
+    "step": 1,
+    "threshold": 2.289325292743519
+  },
+  "ETH_trend_direction_7d": {
+    "minimum_steps": 3,
+    "reference": "1d",
+    "sha256": "3661d11f623667a39425e2470ac8d46a4f1c3ce1235b7add2ba2cd4999b0cc5e",
+    "step": 1,
+    "threshold": 2.663229399395848
+  }
+}

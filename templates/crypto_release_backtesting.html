@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% from "chart_controls.html" import reset_view, chart_instructions %}
+{% block title %}Crypto backtesting | Investment Lab{% endblock %}
+{% macro pct(value, sign=true) %}{% if value is none %}—{% elif sign %}{{ '%+.2f%%'|format(value) }}{% else %}{{ '%.2f%%'|format(value) }}{% endif %}{% endmacro %}
+{% macro num(value, fmt='%.2f') %}{% if value is none %}—{% else %}{{ fmt|format(value) }}{% endif %}{% endmacro %}
+{% block content %}
+<h1>Crypto portfolio backtesting</h1>
+<p class="subtitle">Historical replay · Hourly BTC, ETH and ADA · Frozen PPO policies{% if release %} · Release {{ release.release_id }}{% endif %}</p>
+{% if release %}
+<form class="filters panel" method="get">
+    <input type="hidden" name="source" value="release">
+    <input type="hidden" name="run" value="1">
+    <label>Start date (UTC)<input type="date" name="start" value="{{ settings.start }}" min="{{ release.period.start[:10] }}"{% if yesterday %} max="{{ yesterday.strftime('%Y-%m-%d') }}"{% endif %} required></label>
+    <label>End date (UTC)<input type="date" name="end" id="backtest-end" value="{{ yesterday.strftime('%Y-%m-%d') if until_yesterday and yesterday else settings.end }}" data-chosen="{{ settings.end }}" min="{{ release.period.start[:10] }}"{% if yesterday %} max="{{ yesterday.strftime('%Y-%m-%d') }}"{% endif %} required{% if until_yesterday %} disabled{% endif %}></label>
+    <label class="toggle-field">Period end
+        <span class="toggle">
+            <input type="checkbox" name="until_yesterday" value="1" id="backtest-until-yesterday"{% if until_yesterday %} checked{% endif %}{% if yesterday %} data-yesterday="{{ yesterday.strftime('%Y-%m-%d') }}"{% endif %}>
+            <span class="toggle-text">Until yesterday{% if yesterday %} <span class="toggle-date">{{ yesterday.day }} {{ yesterday.strftime('%b %Y') }}</span>{% endif %}</span>
+        </span>
+    </label>
+    <label>Initial capital (USDT)<input type="number" name="capital" min="100" max="1000000000" step="0.01" value="{{ settings.capital }}" required></label>
+    <input type="hidden" name="strategy" value="{{ view_strategy }}">
+    <button type="submit">Run backtest</button>
+    <script>
+        (() => {
+            // Ticking "Until yesterday" locks the end date to yesterday; unticking restores the chosen date.
+            const box = document.getElementById("backtest-until-yesterday"), end = document.getElementById("backtest-end");
+            box.addEventListener("change", () => {
+                end.disabled = box.checked;
+                end.value = box.checked && box.dataset.yesterday ? box.dataset.yesterday : end.dataset.chosen;
+            });
+        })();
+    </script>
+</form>
+<p class="small muted backtest-notes">
+    Trained {{ release.train_start[:10] }} → {{ release.train_end[:10] }}, tested on unseen hours from {{ release.period.start[:10] }} ·
+    Trades hourly at the next open · {{ '%.2f'|format(release.trading.fee_rate * 100) }}% fee + {{ '%.2f'|format((release.trading.half_spread_rate + release.trading.slippage_rate) * 100) }}% spread
+    {%- if release.agent and release.agent.type == 'lots' %} · Up to {{ release.agent.slots_per_coin }} lots per coin, each held at least {{ '%g'|format(release.agent.min_hold_hours) }} h{% endif %}<br>
+    Days from {{ release.period.end_exclusive[:10] }} onwards are rebuilt from Binance; run <code>python -m scripts.update_crypto</code> to add the newest day.
+</p>
+{% endif %}
+{% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+{% if result %}
+{% set b1 = result.summary|selectattr('strategy', 'equalto', 'B1')|first %}
+{% set b2 = result.summary|selectattr('strategy', 'equalto', 'B2')|first %}
+{% set ppo = result.summary|rejectattr('strategy', 'in', ['B1', 'B2'])|list %}
+{% set base, base_key = (b2, 'excess_b2_pp_mean') if b2 else (b1, 'excess_b1_pp_mean') %}
+{% set best = ppo|sort(attribute='net_return_pct_mean', reverse=true)|first %}
+<section class="panel">
+    <div class="section-heading"><h2>Backtest results</h2><span class="small muted">Trades per seed:{% for row in result.summary %} {{ row.strategy }} {{ '%.0f'|format(row.fills_mean) }}{{ ' ·' if not loop.last }}{% endfor %}</span></div>
+    <div class="stat-grid four">
+        <div><span>Buy and hold return</span><strong class="{{ 'positive' if b1.net_return_pct_mean >= 0 else 'negative' }}">{{ pct(b1.net_return_pct_mean) }}</strong></div>
+        <div><span>Best PPO strategy (mean)</span><strong title="{{ best.label }}">{{ best.strategy }}</strong></div>
+        <div><span>Its mean return</span><strong class="{{ 'positive' if best.net_return_pct_mean >= 0 else 'negative' }}">{{ pct(best.net_return_pct_mean) }}</strong></div>
+        <div><span title="Best PPO mean return minus {{ base.label }} ({{ base.strategy }}), in percentage points">Improvement vs {{ base.strategy }}</span><strong class="{{ 'positive' if best[base_key] >= 0 else 'negative' }}">{{ '%+.2f'|format(best[base_key]) }} pp</strong></div>
+    </div>
+    {% if result.after_holdout %}<p class="small muted">Includes {{ ((result.end - result.holdout_end).days + 1) }} days rebuilt from Binance ({{ result.holdout_end.strftime('%Y-%m-%d') }} to {{ result.end.strftime('%Y-%m-%d') }}).</p>{% endif %}
+    {% if result.reference %}<p class="small muted">Replay check: {{ result.reference.compared }} runs match notebook {{ '01_7b' if release.agent and release.agent.type == 'lots' else '02' }} within {{ '%.4f'|format(result.reference.max_difference_usdt) }} USDT.</p>{% endif %}
+</section>
+<section class="panel">
+    <div class="section-heading">
+        <h2>Portfolio performance</h2>
+        {{ reset_view('crypto-performance') }}
+    </div>
+    {{ chart_instructions(linked=true) }}
+    <div id="crypto-equity-chart" class="chart"></div>
+    <div id="crypto-drawdown-chart" class="small-chart"></div>
+    <div id="crypto-price-chart" class="small-chart"></div>
+    <script type="application/json" id="crypto-backtest-data">{{ result.chart|tojson }}</script>
+    <p class="small muted">Lines average the seeds of each strategy; B1 (buy and hold) is dashed{% if b2 %} and B2 (PPO without forecasts) dotted{% endif %}. Drawdown is calculated per seed, then averaged. Coin prices are indexed to 100 at the start.</p>
+</section>
+<section class="panel">
+    <h2>Strategy comparison</h2>
+    <div class="table-responsive"><table>
+        <thead><tr><th>Strategy</th><th class="number">Net return</th><th class="number">± seeds</th><th class="number">Before costs</th><th class="number">Max drawdown</th><th class="number">Sharpe</th><th class="number">Invested</th><th class="number">Fills</th><th class="number">Fees (USDT)</th><th class="number">vs {{ base.strategy }}</th></tr></thead>
+        <tbody>{% for row in result.summary %}<tr>
+            <td>{{ row.strategy }} · {{ row.label }}</td>
+            <td class="number {{ 'positive' if row.net_return_pct_mean >= 0 else 'negative' }}">{{ pct(row.net_return_pct_mean) }}</td>
+            <td class="number">{{ num(row.net_return_pct_std) }}</td>
+            <td class="number">{{ pct(row.gross_return_pct_mean) }}</td>
+            <td class="number">{{ pct(row.max_drawdown_pct_mean, false) }}</td>
+            <td class="number">{{ num(row.sharpe_mean) }}</td>
+            <td class="number">{{ pct(row.mean_invested_pct_mean, false) }}</td>
+            <td class="number">{{ num(row.fills_mean, '%.0f') }}</td>
+            <td class="number">{{ num(row.fees_usdt_mean) }}</td>
+            <td class="number">{{ '—' if row.strategy == base.strategy else '%+.2f pp'|format(row[base_key]) }}</td>
+        </tr>{% endfor %}</tbody>
+    </table></div>
+    <p class="small muted">Means across seeds; "± seeds" is the standard deviation of net return. "vs {{ base.strategy }}" is the percentage-point difference from {{ base.label }}{% if b2 %}, the same PPO agent without forecasts (seed by seed){% endif %}. Daily Sharpe, 365-day year, zero risk-free rate.</p>
+</section>
+<section class="panel">
+    <h2>Each policy</h2>
+    <div class="table-responsive"><table>
+        <thead><tr><th>Strategy (select to inspect)</th><th class="number">Seed</th><th class="number">Final value (USDT)</th><th class="number">Net return</th><th class="number">Max drawdown</th><th class="number">Fills</th><th class="number">Fees</th>{% if 'B2' in release.strategies %}<th class="number">vs same-seed B2</th>{% endif %}</tr></thead>
+        <tbody>{% for row in result.by_seed %}<tr>
+            <td><a href="?run=1&start={{ settings.start }}&end={{ settings.end }}&capital={{ settings.capital }}{{ '&until_yesterday=1' if until_yesterday else '' }}&strategy={{ row.strategy }}&seed={{ row.seed }}#detail">{{ row.strategy }} · {{ row.label }}</a></td><td class="number">{{ '—' if row.seed < 0 else row.seed }}</td>
+            <td class="number">{{ '{:,.2f}'.format(row.final_usdt) }}</td>
+            <td class="number {{ 'positive' if row.net_return_pct >= 0 else 'negative' }}">{{ pct(row.net_return_pct) }}</td>
+            <td class="number">{{ pct(row.max_drawdown_pct, false) }}</td>
+            <td class="number">{{ row.fills }}</td><td class="number">{{ num(row.fees_usdt) }}</td>
+            {% if 'B2' in release.strategies %}<td class="number">{{ pct(row.excess_b2_pp) if row.strategy != 'B1' else '—' }}</td>{% endif %}
+        </tr>{% endfor %}</tbody>
+    </table></div>
+</section>
+{% if detail %}
+<section class="panel" id="detail">
+    <div class="section-heading">
+        <h2>{{ detail.strategy }} · {{ detail.label }}{% if detail.seed >= 0 %} · seed {{ detail.seed }}{% endif %}</h2>
+        {{ reset_view('crypto-detail') }}
+    </div>
+    <form class="filters detail-filters" method="get" action="#detail">
+        <input type="hidden" name="source" value="release">
+        <input type="hidden" name="run" value="1">
+        <input type="hidden" name="start" value="{{ settings.start }}">
+        <input type="hidden" name="end" value="{{ settings.end }}">
+        <input type="hidden" name="capital" value="{{ settings.capital }}">
+        {% if until_yesterday %}<input type="hidden" name="until_yesterday" value="1">{% endif %}
+        <label>Strategy<select name="strategy" data-submit-on-change>{% for row in result.summary %}<option value="{{ row.strategy }}" {{ 'selected' if row.strategy == detail.strategy }}>{{ row.strategy }} · {{ row.label }}</option>{% endfor %}</select></label>
+        <label>Seed<select name="seed" data-submit-on-change{% if detail.strategy == 'B1' %} disabled{% endif %}>{% for seed in release.seeds %}<option value="{{ seed }}" {{ 'selected' if seed == view_seed }}>{{ seed }}</option>{% endfor %}</select></label>
+        <noscript><button type="submit">Show</button></noscript>
+    </form>
+    <p class="small muted">{{ detail.trade_count }} fills{% for side, count in detail.sides.items() %} · {{ side }} {{ count }}{% endfor %}</p>
+    {{ chart_instructions(linked=true) }}
+    <h3>Orders on the price</h3>
+    <p class="small muted order-legend"><span class="order-key buy" aria-hidden="true">▲</span> Buy <span class="order-key sell" aria-hidden="true">▼</span> Sell · Hover a point for its time, quantity, fill price, value and fee{% if detail.has_profit %}, plus the profit of each sell{% endif %}. Lines are each coin's hourly price in USDT.</p>
+    {% for coin in ['BTC', 'ETH', 'ADA'] %}<div id="crypto-orders-{{ coin }}" class="order-chart" role="img" aria-label="{{ coin }} hourly price with {{ detail.strategy }} buys and sells"></div>{% endfor %}
+    <h3>Equity and holdings</h3>
+    <div id="crypto-detail-equity" class="small-chart"></div>
+    <div id="crypto-detail-weights" class="chart"></div>
+    <script type="application/json" id="crypto-detail-data">{{ detail.chart|tojson }}</script>
+    <p class="small muted">Net equity includes fees, spread and slippage; the cost-free line replays the same actions without them. Weights are the share of equity in cash and each coin at each hourly close.</p>
+    <h3>Latest trades</h3>
+    <div class="table-responsive"><table>
+        <thead><tr><th>Time (UTC)</th><th>Coin</th><th>Side</th><th class="number">Quantity</th><th class="number">Fill price</th><th class="number">Value (USDT)</th><th class="number">Fee</th>{% if detail.has_profit %}<th class="number">Profit</th>{% endif %}</tr></thead>
+        <tbody>{% for row in detail.trades %}<tr><td>{{ row.timestamp }}</td><td>{{ row.coin }}</td><td><span class="side {{ row.side }}">{{ '▲ Buy' if row.side == 'buy' else '▼ Sell' }}</span></td><td class="number">{{ '%.6f'|format(row.quantity) }}</td><td class="number">{{ '{:,.4f}'.format(row.price) }}</td><td class="number">{{ '{:,.2f}'.format(row.reference_notional) }}</td><td class="number">{{ '%.4f'|format(row.fee) }}</td>{% if detail.has_profit %}<td class="number">{% if row.side == 'sell' and row.profit is not none %}<span class="{{ 'positive' if row.profit >= 0 else 'negative' }}">{{ '%+.2f'|format(row.profit) }}</span><br><span class="small muted">{{ '%+.2f%%'|format(row.profit_pct) }}</span>{% else %}-{% endif %}</td>{% endif %}</tr>{% else %}<tr><td colspan="8" class="empty">No trades.</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <p class="small muted">Latest 100 fills shown; the order chart and the results include all fills.{% if detail.has_profit %} Profit (USDT, then % of cost) is the sell's proceeds after fees minus what that lot cost, buy fee, spread and slippage included.{% endif %}</p>
+</section>
+{% endif %}
+{% elif release and not error %}
+<section class="panel"><h2>Historical replay</h2><p class="empty">Choose a date range and run the backtest to compare the PPO strategies with their baselines.</p></section>
+{% endif %}
+{% endblock %}

@@ -11,7 +11,18 @@ def prices(connection: Connection, symbol: str, interval: str) -> dict | None:
     if not rows:
         return None
 
-    return {"dates": [row["open_at"] for row in rows], **{key: [row[key] for row in rows] for key in ("open", "high", "low", "close")}, "currency": "USDT", "interval_ms": 3600000 if interval == "1h" else 86400000, "last_close_at": rows[-1]["close_at"], "adjusted": False}
+    close = [row["close"] for row in rows]
+    return {
+        "dates": [row["close_at"] for row in rows],
+        **{key: [row[key] for row in rows] for key in ("open", "high", "low")},
+        "close": close,
+        "currency": "USDT",
+        "interval_ms": 3600000 if interval == "1h" else 86400000,
+        "latest_close": close[-1],
+        "change_pct": (close[-1] / close[-2] - 1) * 100 if len(close) > 1 else None,
+        "last_close_at": rows[-1]["close_at"],
+        "adjusted": False,
+    }
 
 
 # Read only published model metadata and saved predictions, not invented options.

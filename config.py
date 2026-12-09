@@ -18,6 +18,8 @@ STOCK_PANEL = ROOT / "data/stock/processed/panel_features.npz"
 INITIAL_BALANCE = 10000.0
 STOCK_FEE_RATE = 0.001
 CRYPTO_FEE_RATE = 0.0
+CRYPTO_RELEASES = ROOT / "models/crypto/releases"
+CRYPTO_RELEASE = os.getenv("CRYPTO_RELEASE") or None  # Folder name of the frozen crypto release; newest when unset.
 STOCK_START_DATE = "2016-01-01"
 TICKERS = [
     "AAPL", "MSFT", "AMZN", "GOOGL", "META",

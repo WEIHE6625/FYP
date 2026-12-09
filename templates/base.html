@@ -1,3 +1,7 @@
+{% macro nav_link(label, endpoint, crypto_source=none) -%}
+    {% set selected = request.endpoint == endpoint %}
+    <a class="button secondary{{ ' selected' if selected }}" href="{{ url_for(endpoint, source=crypto_source) if crypto_source else url_for(endpoint) }}"{% if selected %} aria-current="page"{% endif %}>{{ label }}</a>
+{%- endmacro %}
 <!doctype html>
 <html lang="en" data-bs-theme="light">
     <head>
@@ -14,25 +18,26 @@
             <a class="button secondary brand" href="{{ url_for('dashboard.dashboard') }}">Investment Lab</a>
             <p class="muted small">Forecasting and portfolio research</p>
             <nav aria-label="Main navigation">
-                <a class="button secondary {{ 'selected' if request.endpoint == 'dashboard.dashboard' }}" href="{{ url_for('dashboard.dashboard') }}">Dashboard</a>
+                {{ nav_link('Dashboard', 'dashboard.dashboard') }}
                 <div class="nav-label">
                     Stocks
                 </div>
-                <a class="button secondary {{ 'selected' if request.endpoint == 'stock.market_prices' }}" href="{{ url_for('stock.market_prices') }}">Stock prices</a>
-                <a class="button secondary {{ 'selected' if request.endpoint == 'stock.prediction' }}" href="{{ url_for('stock.prediction') }}">Stock prediction</a>
-                <a class="button secondary {{ 'selected' if request.endpoint == 'stock.portfolio' }}" href="{{ url_for('stock.portfolio') }}">Stock portfolio</a>
-                <a class="button secondary {{ 'selected' if request.endpoint == 'stock.backtesting' }}" href="{{ url_for('stock.backtesting') }}">Stock backtesting</a>
+                {{ nav_link('Stock prices', 'stock.market_prices') }}
+                {{ nav_link('Stock prediction', 'stock.prediction') }}
+                {{ nav_link('Stock portfolio', 'stock.portfolio') }}
+                {{ nav_link('Stock backtesting', 'stock.backtesting') }}
                 <div class="nav-label">
                     Crypto
                 </div>
-                <a class="button secondary {{ 'selected' if request.endpoint == 'crypto.market_prices' }}" href="{{ url_for('crypto.market_prices') }}">Crypto prices</a>
-                <a class="button secondary {{ 'selected' if request.endpoint == 'crypto.prediction' }}" href="{{ url_for('crypto.prediction') }}">Crypto prediction</a>
-                <a class="button secondary {{ 'selected' if request.endpoint == 'crypto.portfolio' }}" href="{{ url_for('crypto.portfolio') }}">Crypto portfolio</a>
-                <a class="button secondary {{ 'selected' if request.endpoint == 'crypto.backtesting' }}" href="{{ url_for('crypto.backtesting') }}">Crypto backtesting</a>
+                {% set crypto_source = 'release' if source is defined and source == 'release' else none %}
+                {{ nav_link('Crypto prices', 'crypto.market_prices') }}
+                {{ nav_link('Crypto prediction', 'crypto.prediction', crypto_source) }}
+                {{ nav_link('Crypto portfolio', 'crypto.portfolio', crypto_source) }}
+                {{ nav_link('Crypto backtesting', 'crypto.backtesting', crypto_source) }}
                 <div class="nav-label">
                     System
                 </div>
-                <a class="button secondary {{ 'selected' if request.endpoint == 'dashboard.status' }}" href="{{ url_for('dashboard.status') }}">Data &amp; model status</a>
+                {{ nav_link('Data & model status', 'dashboard.status') }}
             </nav>
         </aside>
         <main>

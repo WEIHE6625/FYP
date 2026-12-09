@@ -38,7 +38,7 @@ def portfolio_status(connection: sqlite3.Connection, account_id: int) -> dict:
     """, (account_id,)).fetchone()
     duplicate = connection.execute("""
         SELECT 1 FROM rebalances WHERE account_id=? AND substr(signal_at,1,10)=?
-        
+
     """, (account_id, cutoff)).fetchone()
     latest = connection.execute("SELECT MAX(valuation_date) FROM daily_equity WHERE account_id=?", (account_id,)).fetchone()[0]
     forecast_count = connection.execute("""

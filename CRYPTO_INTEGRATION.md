@@ -1,5 +1,7 @@
 # Crypto integration guide
 
+This guide covers the adapter and imported-record tables. For the local PPO release workflow and its separate paper ledger, see [Local PPO release](README.md#local-ppo-release).
+
 For the developer integrating the cryptocurrency research into Investment Lab. This is a handover contract, not a second application or an implementation of the research models. The source reviewed was the supplied stock `fyp_prototype.zip` and cryptocurrency Chapters 1, 3, 4 and 5; the partner's GitHub branch was intentionally not consulted. Chapter 5 describes an existing dashboard but the source, model releases and schema were not supplied. Reuse the verified research code; do not retrain or replace it to fit the stock pipeline.
 
 ## 1. Confirmed research specifications

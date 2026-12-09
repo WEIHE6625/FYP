@@ -75,7 +75,7 @@ def plan_rebalance(connection: sqlite3.Connection, panel: dict, account_id: int,
 
     previous = connection.execute("""
         SELECT rebalance_id FROM rebalances WHERE account_id=? AND substr(signal_at,1,10)=?
-        
+
     """, (account_id, origin)).fetchone()
 
     if previous:

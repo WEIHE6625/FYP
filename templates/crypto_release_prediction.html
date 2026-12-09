@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% from "chart_controls.html" import price_switch, reset_view, chart_instructions %}
+{% block title %}Crypto prediction | Investment Lab{% endblock %}
+{% macro num(value, fmt='%.4f') %}{% if value is none %}—{% else %}{{ fmt|format(value) }}{% endif %}{% endmacro %}
+{% macro price(value) %}{{ ('{:,.2f}' if value >= 100 else '{:,.4f}').format(value) }}{% endmacro %}
+{% block content %}
+<h1>Crypto prediction</h1>
+<p class="subtitle">Live forecasts from the latest completed candle · Best validation model per horizon{% if release %} · Release {{ release.release_id }}{% endif %}</p>
+{% if options %}
+<form class="filters panel" method="get">
+    <input type="hidden" name="source" value="release">
+    <label>Cryptocurrency<select name="coin" data-submit-on-change>{% for item in options %}<option value="{{ item }}" {{ 'selected' if item == coin }}>{{ item }}</option>{% endfor %}</select></label>
+    <label>Forecast target<select name="target" data-submit-on-change>{% for item in options[coin] %}<option value="{{ item }}" {{ 'selected' if item == target }}>{{ targets.get(item, item) }}</option>{% endfor %}</select></label>
+    <label>Forecast horizon<select name="horizon" data-submit-on-change>{% for item in options[coin][target] %}<option value="{{ item.horizon }}" {{ 'selected' if item.horizon == horizon }}>{{ item.horizon }}</option>{% endfor %}</select></label>
+    <button type="submit">View forecast</button>
+</form>
+{% endif %}
+{% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+{% if view %}
+{% set s = view.spec %}
+<section class="panel">
+    <div class="section-heading"><h2>{{ view.coin }} · {{ view.target_label }} · next {{ view.horizon }}</h2><span class="small muted">Made at {{ view.made_at.strftime('%Y-%m-%d %H:%M') }} UTC · for {{ view.target_time.strftime('%Y-%m-%d %H:%M') }} UTC</span></div>
+    {% if view.regression %}
+    <div class="stat-grid four">
+        <div><span>Last close ({{ view.origin_open.strftime('%Y-%m-%d %H:%M') if view.frequency == '1h' else view.origin_open.strftime('%Y-%m-%d') }} {{ 'candle' if view.frequency == '1h' else 'day' }})</span><strong>{{ price(view.close) }}</strong></div>
+        {% if view.target == 'log_return' %}
+        <div><span>Predicted log return</span><strong class="{{ 'positive' if view.prediction >= 0 else 'negative' }}">{{ '%+.5f'|format(view.prediction) }}</strong></div>
+        <div><span>Predicted change</span><strong class="{{ 'positive' if view.change_pct >= 0 else 'negative' }}">{{ '%+.3f%%'|format(view.change_pct) }}</strong></div>
+        <div><span>Forecast price</span><strong>{{ price(view.implied_price) }}</strong></div>
+        {% else %}
+        <div><span>{{ 'Largest rise' if view.target == 'mfe' else 'Largest fall' }} expected</span><strong class="{{ 'positive' if view.target == 'mfe' else 'negative' }}">{{ '%.3f%%'|format(view.prediction) }}</strong></div>
+        <div><span>{{ 'Expected highest high' if view.target == 'mfe' else 'Expected lowest low' }}</span><strong>{{ price(view.implied_price) }}</strong></div>
+        <div><span>Window</span><strong class="small-value">{{ view.horizon }} after the close</strong></div>
+        {% endif %}
+    </div>
+    {% else %}
+    <div class="stat-grid four">
+        <div><span>Last close</span><strong>{{ price(view.close) }}</strong></div>
+        <div><span>Most likely</span><strong class="small-value">{{ view.predicted_class }}</strong></div>
+        {% for row in view.classes %}{% if loop.index <= 2 %}<div><span>P({{ row.label }})</span><strong>{{ '%.1f%%'|format(row.probability * 100) }}</strong></div>{% endif %}{% endfor %}
+    </div>
+    <div class="table-responsive"><table><thead><tr>{% for row in view.classes %}<th class="number">{{ row.label }}</th>{% endfor %}</tr></thead>
+    <tbody><tr>{% for row in view.classes %}<td class="number">{{ '%.3f'|format(row.probability) }}</td>{% endfor %}</tr></tbody></table></div>
+    {% endif %}
+    <dl class="details">
+        <dt>Model</dt><dd>{{ s.model }} · {{ s.feature_set }} features · {{ s.training_window }} history{% if s.threshold %} · {{ s.threshold }}{% endif %}</dd>
+        <dt>Validation score</dt><dd>{{ s.metric }} {{ '%.4f'|format(s.score) }}{% if view.ppo_group %} · also a PPO input ({{ view.ppo_group }} horizon group){% endif %}</dd>
+        <dt>Inputs</dt><dd>{{ view.input_count - view.missing_inputs|length }} of {{ view.input_count }} available at this candle{% if view.missing_inputs %} · missing: {{ view.missing_inputs|join(', ') }}{% endif %}</dd>
+    </dl>
+    <p class="small muted">The forecast uses only candles that have closed. Hourly models refresh every hour, daily models after each UTC day closes. Market, derivatives and on-chain data are fetched from Binance and Coin Metrics when needed and kept in memory only{% if view.fetched_at %} (fetched {{ view.fetched_at.strftime('%H:%M') }} UTC){% endif %}. The model was fitted before 1 September 2024 and is not retrained.</p>
+</section>
+<section class="panel">
+    <div class="section-heading">
+        <h2>Price and forecast comparison</h2>
+        {{ price_switch() }}
+    </div>
+    {{ chart_instructions('price-chart-instructions') }}
+    <div id="price-chart" class="chart" aria-label="Observed crypto price and forecast" aria-describedby="price-chart-instructions"></div>
+    <script type="application/json" id="price-data">{{ view.price|tojson }}</script>
+    <p class="small muted">The shaded period marks the forecast window. {% if view.price.predicted_price is not none %}{{ 'The dashed line marks the predicted excursion level.' if view.price.excursion else 'The dashed connector marks the implied endpoint.' }}{% endif %}</p>
+</section>
+<section class="panel">
+    <div class="section-heading">
+        <h2>Recent forecasts of this model</h2>
+        {{ reset_view('crypto-forecast') }}
+    </div>
+    <script type="application/json" id="crypto-forecast-data">{{ {'chart': view.chart, 'regression': view.regression, 'unit': view.unit if view.regression else 'probability', 'interval_ms': view.price.interval_ms}|tojson }}</script>
+    {% if view.regression %}
+    {% if view.track %}
+    <div class="stat-grid four">
+        <div><span>Matured forecasts</span><strong>{{ view.track.matured }}</strong></div>
+        <div><span>RMSE ({{ view.unit }})</span><strong>{{ num(view.track.rmse) }}</strong></div>
+        <div><span>MAE ({{ view.unit }})</span><strong>{{ num(view.track.mae) }}</strong></div>
+        {% if view.target == 'log_return' %}<div><span>Direction correct</span><strong>{{ '%.1f%%'|format(view.track.direction_accuracy * 100) }}</strong></div>{% endif %}
+    </div>
+    {% else %}<p class="empty">None of the recent forecasts has reached its {{ view.horizon }} horizon yet.</p>{% endif %}
+    {% endif %}
+    <div id="crypto-forecast-chart" class="chart"></div>
+    <div class="table-responsive"><table>
+        {% if view.regression %}
+        <thead><tr><th>Made at (UTC)</th><th class="number">Predicted</th><th class="number">Actual</th><th class="number">Error</th></tr></thead>
+        {% set f = '%+.5f' if view.target == 'log_return' else '%.3f' %}<tbody>{% for row in view.table %}<tr><td>{{ row.made_at }}</td><td class="number">{{ num(row.predicted, f) }}</td><td class="number">{{ num(row.actual, f) if row.actual is not none else 'Pending' }}</td><td class="number">{{ num(row.predicted - row.actual, '%+.5f' if view.target == 'log_return' else '%+.3f') if row.actual is not none else '—' }}</td></tr>{% endfor %}</tbody>
+        {% else %}
+        <thead><tr><th>Made at (UTC)</th><th>Most likely</th>{% for name in view.class_names %}<th class="number">{{ name }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for row in view.table %}<tr><td>{{ row.made_at }}</td><td>{{ row.predicted }}</td>{% for name in view.class_names %}<td class="number">{{ '%.3f'|format(row[name]) }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+        {% endif %}
+    </table></div>
+    <p class="small muted">The same model re-run on the last {{ 72 if view.frequency == '1h' else 60 }} {{ 'hours' if view.frequency == '1h' else 'days' }} of closed candles, computed now from the same in-memory data. {% if view.regression %}Actual values appear once the horizon has passed.{% endif %} Latest 24 shown.</p>
+</section>
+{% endif %}
+{% endblock %}
