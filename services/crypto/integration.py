@@ -35,4 +35,4 @@ def integration_status() -> str:
 
 def local_release_available() -> bool:
 
-    return bool(config.CRYPTO_RELEASE) or any(config.CRYPTO_RELEASES.glob("*/manifest.json"))
+    return (config.CRYPTO_MODELS / "manifest.json").is_file()

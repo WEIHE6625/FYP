@@ -22,8 +22,7 @@ def test_crypto_records(tmp_path, monkeypatch):
 
     database = tmp_path / "test.db"
     monkeypatch.setattr(config, "DATABASE_PATH", database)
-    monkeypatch.setattr(config, "CRYPTO_RELEASE", None)
-    monkeypatch.setattr(config, "CRYPTO_RELEASES", tmp_path / "releases")
+    monkeypatch.setattr(config, "CRYPTO_MODELS", tmp_path / "models" / "crypto")
     initialize(database)
     with transaction(database, write=True) as connection:
         for unit, interval in [("hour", "1h"), ("day", "1d")]:

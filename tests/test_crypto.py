@@ -166,7 +166,7 @@ def release(tmp_path, monkeypatch):
 
     import xgboost
 
-    folder = tmp_path / "releases" / "test-release"
+    folder = tmp_path / "models" / "crypto"  # Like models/crypto: the release files sit directly in it.
     (folder / "policies").mkdir(parents=True)
     (folder / "scalers").mkdir()
     (folder / "live").mkdir()
@@ -215,8 +215,7 @@ def release(tmp_path, monkeypatch):
                 "columns": {"B2": ["feature"], "M1": ["feature"]}, "trading": trading, "period": {"start": "2026-09-01 00:00:00+00:00", "end_exclusive": "2026-09-07 00:00:00+00:00"},
                 "train_start": "2024-09-01", "train_end": "2026-09-01", "files": {name: sha256_file(folder / name) for name in files}}
     (folder / "manifest.json").write_text(json.dumps(manifest))
-    monkeypatch.setattr(config, "CRYPTO_RELEASES", folder.parent)
-    monkeypatch.setattr(config, "CRYPTO_RELEASE", None)
+    monkeypatch.setattr(config, "CRYPTO_MODELS", folder)
     monkeypatch.setattr(config, "DATABASE_PATH", tmp_path / "test.db")
     features = live_features()
     monkeypatch.setattr(forecasts, "live_frame", lambda coin, frequency, now=None: features)  # No network in tests.

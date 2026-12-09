@@ -29,12 +29,9 @@ lightning_logs/
 /data/stock/processed/*
 !/data/stock/processed/feature_list.csv
 
-# Track release metadata and the original stock model.
+# Track release metadata and the original stock model. The crypto models (models/crypto) come from the crypto-models-v1 GitHub release.
 /models/*
 !/models/manifest.example.json
-!/models/crypto/
-/models/crypto/*
-!/models/crypto/manifest.example.json
 !/models/stock/
 /models/stock/*
 !/models/stock/releases/

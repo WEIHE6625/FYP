@@ -103,26 +103,17 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-# Return release folders that contain a manifest, newest first.
-def available_releases() -> list[Path]:
-
-    folders = [p.parent for p in config.CRYPTO_RELEASES.glob("*/manifest.json")]
-
-    return sorted(folders, key=lambda p: json.loads((p / "manifest.json").read_text(encoding="utf-8")).get("created_at", ""), reverse=True)
-
-
-# Load the configured release, or the newest one, after verifying every file checksum.
+# Load the installed release from models/crypto after verifying every file checksum. A given release_id must match it.
 def load_release(release_id: str | None = None) -> Release:
 
-    release_id = release_id or config.CRYPTO_RELEASE
-    folders = available_releases()
-    if not folders:
-        raise FileNotFoundError(f"No crypto release found under {config.CRYPTO_RELEASES}. Export one with: python -m scripts.export_crypto_bundle <simulation folder>")
-    folder = next((p for p in folders if p.name == release_id), None) if release_id else folders[0]
-    if folder is None:
-        raise FileNotFoundError(f"Crypto release '{release_id}' was not found.")
+    folder = config.CRYPTO_MODELS
+    if not (folder / "manifest.json").is_file():
+        raise FileNotFoundError(f"No crypto models in {folder}. Download crypto_models.zip from the crypto-models-v1 GitHub release and extract it into that folder.")
+    release = _load(folder, (folder / "manifest.json").stat().st_mtime_ns)
+    if release_id and release.release_id != release_id:
+        raise FileNotFoundError(f"Crypto release '{release_id}' is not the installed one ({release.release_id}).")
 
-    return _load(folder, (folder / "manifest.json").stat().st_mtime_ns)
+    return release
 
 
 @lru_cache(maxsize=4)
