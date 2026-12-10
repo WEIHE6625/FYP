@@ -6,6 +6,8 @@ inputs of every hour after the research holdout, so the backtest page can run "u
 
     python -m scripts.update_crypto
 """
+import time
+
 import pandas as pd
 
 from scripts.jobs import run_job
@@ -16,6 +18,7 @@ def main() -> None:
 
     period = (pd.Timestamp.now(tz="UTC").floor("h") - pd.Timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     result = {}
+    print("Updating the crypto paper portfolios...", flush=True)
     ran = run_job("update_crypto", period, lambda: result.update(update()), asset_type="crypto")
     print(f"Crypto paper portfolios: {'processed ' + str(result.get('hours', 0)) + ' hour(s), last candle ' + str(result.get('last_candle')) if ran else 'already up to date for ' + period}.")
 
@@ -24,8 +27,14 @@ def main() -> None:
     from services.crypto.extension import extend, last_hour
 
     release = load_release()
+    since = last_hour(release)
+    missing = int((pd.Timestamp.now(tz="UTC").floor("h") - since) / pd.Timedelta(hours=1))
+    if missing > 0:
+        note = " This runs every forecasting model (including Kronos) on each hour, so a long gap such as the first run can take several minutes." if missing > 24 else ""
+        print(f"Building backtest inputs for {missing} hour(s) after {since:%Y-%m-%d %H:%M} UTC...{note}", flush=True)
+    started = time.monotonic()
     added = extend(release)
-    print(f"Backtest inputs after the holdout: added {added} hour(s), saved up to {last_hour(release):%Y-%m-%d %H:%M} UTC.")
+    print(f"Backtest inputs after the holdout: added {added} hour(s) in {time.monotonic() - started:.0f} s, saved up to {last_hour(release):%Y-%m-%d %H:%M} UTC.")
 
 
 if __name__ == "__main__":
