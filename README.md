@@ -57,7 +57,7 @@ This installs every package the website, the stock module and the crypto module 
 python -m pytest -q tests
 ```
 
-**Step 4. Install the crypto models.** Skip this step if `models\crypto\manifest.json` already exists (for example, when the models were included in the submitted folder). Otherwise, open the repository's **Releases** page on GitHub, download `crypto_models.zip` (592 MB) from the release **crypto-models-v1**, and extract it into `models\crypto`:
+**Step 4. Install the crypto models.** Skip this step if `models\crypto\manifest.json` already exists (for example, when the models were included in the submitted folder). Otherwise, open the repository's [**Releases**](https://github.com/WEIHE6625/FYP/releases/tag/crypto-models-v1) page on GitHub, download `crypto_models.zip` (592 MB) from the release **crypto-models-v1**, and extract it into `models\crypto`:
 
 ```powershell
 Expand-Archive -Path $HOME\Downloads\crypto_models.zip -DestinationPath models\crypto
