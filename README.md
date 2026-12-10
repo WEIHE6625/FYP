@@ -137,7 +137,6 @@ Generated files are not part of the project: `.venv/`, `data/investment.db`, `lo
 | `run_daily_jobs.bat` | Runs the daily stock jobs; used by the stock scheduled task |
 | `run_crypto_jobs.bat` | Runs the optional crypto adapter jobs |
 | `README.md` | This guide |
-| `CRYPTO_INTEGRATION.md` | Interface for the optional crypto adapter and its imported-record tables |
 | `.gitignore` | Keeps databases, logs, data caches and large model files out of Git |
 
 ### Folders
@@ -269,7 +268,7 @@ The installed release `lots_loss1.5_M3_M4_M6` holds the three best per-lot agent
 
 M6 reads the fine-tuned Kronos models in `models/crypto/kronos/`, so updating its paper portfolios needs PyTorch; the pages and the backtest do not. Kronos samples one price path per forecast with a fixed seed per candle, so a rerun gives the same forecast, but live M6 inputs are draws rather than the notebook's exact numbers.
 
-The optional crypto adapter (`CRYPTO_ADAPTER_MODULE`, `scripts.crypto_jobs`) imports models and runs from another pipeline into separate tables; leave it unset. Its records are shown with `?source=records`; see [CRYPTO_INTEGRATION.md](CRYPTO_INTEGRATION.md).
+The optional crypto adapter (`CRYPTO_ADAPTER_MODULE`, `scripts.crypto_jobs`) imports models and runs from another pipeline into separate tables; leave it unset. Its records are shown with `?source=records`.
 
 ### Exporting a new crypto release (developers only)
 

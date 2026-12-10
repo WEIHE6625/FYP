@@ -15,7 +15,7 @@ class CryptoAdapter(Protocol):
 def load_adapter() -> CryptoAdapter:
 
     if not config.CRYPTO_ADAPTER_MODULE:
-        raise ValueError("Crypto adapter is not configured. See CRYPTO_INTEGRATION.md.")
+        raise ValueError("Crypto adapter is not configured. Set CRYPTO_ADAPTER_MODULE in .env to use one.")
 
     adapter = import_module(config.CRYPTO_ADAPTER_MODULE).create_adapter()
     if not all(callable(getattr(adapter, name, None)) for name in ("due_period", "prepare_period", "persist_period")):
