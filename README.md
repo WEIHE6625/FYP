@@ -46,10 +46,10 @@ cd FYP
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt -r requirements-crypto.txt
+python -m pip install -r requirements.txt
 ```
 
-`requirements-crypto.txt` adds a CPU build of PyTorch (about 250 MB) for the crypto Kronos models. If PowerShell blocks the activation script, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` and activate again.
+This installs every package the website, the stock module and the crypto module need, including a CPU build of PyTorch (about 250 MB) for the crypto Kronos models. If PowerShell blocks the activation script, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` and activate again.
 
 **Step 3. Check the installation.** All tests should pass:
 
@@ -133,8 +133,7 @@ Generated files are not part of the project: `.venv/`, `data/investment.db`, `lo
 | `app.py` | Starts the Flask website (`python app.py`) |
 | `config.py` | Paths, coin and stock lists, fees and other settings, read optionally from `.env` |
 | `.env.example` | Optional settings that can be copied into a `.env` file |
-| `requirements.txt` | Python packages for the website and the stock module |
-| `requirements-crypto.txt` | Extra packages for the crypto Kronos models (PyTorch) |
+| `requirements.txt` | All Python packages for the website, the stock and crypto modules (including PyTorch) and the tests |
 | `run_daily_jobs.bat` | Runs the daily stock jobs; used by the stock scheduled task |
 | `run_crypto_jobs.bat` | Runs the optional crypto adapter jobs |
 | `README.md` | This guide |
@@ -208,7 +207,7 @@ Windows Task Scheduler can run the updates while you are signed in, even with th
 | Task | When | What it runs |
 | --- | --- | --- |
 | Investment Lab Crypto Prices | 2 minutes past every hour, and at sign-in | `scripts.update_crypto_prices` |
-| Investment Lab Crypto Paper | 5 minutes past every hour, and at sign-in | `scripts.update_crypto` (needs PyTorch from `requirements-crypto.txt`) |
+| Investment Lab Crypto Paper | 5 minutes past every hour, and at sign-in | `scripts.update_crypto` (needs PyTorch, installed by `requirements.txt`) |
 | Investment Lab Daily Jobs | 7 AM Malaysia time, and at sign-in | `run_daily_jobs.bat` (stock data, rebalancing, candidate retraining) |
 
 Both crypto scripts use the project `.venv`; pass `-PythonPath` to use another environment. Hours missed while the computer was off are caught up on the next run. Check a task with `Get-ScheduledTaskInfo -TaskName "Investment Lab Crypto Paper"`. The stock task is registered by hand; see [Stock scheduled task](#stock-scheduled-task).
@@ -296,7 +295,7 @@ Develop on a branch, run the tests and merge through a pull request. Keep databa
 
 | Problem | What to do |
 | --- | --- |
-| `ModuleNotFoundError` | Activate `.venv` and install both requirement files (step 2) |
+| `ModuleNotFoundError` | Activate `.venv` and install `requirements.txt` (step 2) |
 | PowerShell blocks `Activate.ps1` | Run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned`, then activate |
 | Crypto pages say no models are installed | Check that `models\crypto\manifest.json` exists (step 4) |
 | Crypto release checksum error | A model file was changed; extract `crypto_models.zip` again |

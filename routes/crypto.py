@@ -12,6 +12,7 @@ from database.connection import transaction
 from services.crypto.backtest import LABELS, policy_detail, run_backtest
 from services.crypto.bundle import load_release
 from services.crypto.integration import integration_status
+from services.crypto.live_data import STEP
 from services.crypto.market_prices import period_end
 from services.crypto.prediction_grid import HORIZONS, eligible_targets, forecast_grid
 from services.crypto.records import forecast_view, forecasts, model_options, prices, run_records
@@ -202,7 +203,7 @@ def release_prediction() -> str:
                 origin = pd.to_datetime(legacy_origin, utc=True)
             else:
                 raise ValueError("Choose a historical candle close in Malaysia time.")
-            if pd.isna(origin) or origin != origin.floor(interval):
+            if pd.isna(origin) or origin != origin.floor(STEP[interval]):
                 raise ValueError("Choose an hourly candle close or an 8:00 AM daily close in Malaysia time.")
             origin_text = origin.tz_convert(MALAYSIA_TZ).strftime("%Y-%m-%dT%H:%M")
             origin_hour = origin_text[11:13]

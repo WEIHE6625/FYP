@@ -487,7 +487,7 @@ def test_latest_and_historical_prediction_chart(interval, near, excursion, far, 
     from services.crypto import prediction_grid
 
     start = "2026-11-26 22:00" if interval == "1h" else "2026-11-26 00:00"
-    frame = pd.DataFrame({"open_time_utc": pd.date_range(start, periods=2, freq=interval, tz="UTC"),
+    frame = pd.DataFrame({"open_time_utc": pd.date_range(start, periods=2, freq=prediction_grid.STEP[interval], tz="UTC"),
                           "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0})
     near_hours, excursion_hours, far_hours = hours
 
@@ -528,7 +528,7 @@ def test_latest_and_historical_prediction_chart(interval, near, excursion, far, 
     assert b'<strong>Hold</strong>' in page.data and b'<strong class="positive">Take profit</strong>' in page.data
 
     chart = json.loads(page.data.split(b'id="market-price-data">', 1)[1].split(b"</script>", 1)[0])
-    origin = (frame.open_time_utc.iat[-1] + pd.Timedelta(interval)).tz_convert("Asia/Kuala_Lumpur").tz_localize(None)
+    origin = (frame.open_time_utc.iat[-1] + prediction_grid.STEP[interval]).tz_convert("Asia/Kuala_Lumpur").tz_localize(None)
     assert chart["dates"][-1] == origin.isoformat()
     assert chart["time_zone"] == "MYT"
     overlay = chart["forecast"]
