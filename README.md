@@ -4,7 +4,7 @@ Investment Lab is a local web application for stock and cryptocurrency forecasti
 
 It has two modules that share one sidebar, database and chart style:
 
-- **Stocks** (20 US stocks and SPY, in USD): XGBoost return forecasts for six horizons, a paper portfolio rebalanced with Maximum Sharpe optimisation, automatic backtests and an interactive historical simulator.
+- **Stocks** (20 US stocks and SPY, in USD): XGBoost cumulative return forecasts for 1, 5, 21, 63, 126 and 252 trading days, a paper portfolio rebalanced with Maximum Sharpe optimisation, automatic backtests and an interactive historical simulator.
 - **Cryptocurrency** (BTC, ETH and ADA against USDT): forecasting models for each coin, target and horizon, PPO trading agents that use those forecasts (strategies B2, M3, M4 and M6, each with three seeds), hourly paper portfolios and a backtest over the research holdout.
 
 **Contents**
@@ -57,6 +57,8 @@ This installs every package the website, the stock module and the crypto module 
 python -m pytest -q tests
 ```
 
+**Fresh-installation note.** If the submitted ZIP already contains `data/investment.db`, it may contain the developer's paper trading records and absolute stock model paths from another computer. For a new installation, stop the website and background jobs, then move the supplied database (and any `investment.db-wal` or `investment.db-shm` sidecars, if present) to a separate backup location before running the initialisation commands. Do not discard an existing database that contains records you wish to retain: it is shared by both modules. The application creates a new database automatically when needed. Do not overwrite or reset an existing working installation merely to update the README or application code.
+
 **Step 4. Install the crypto models.** Skip this step if `models\crypto\manifest.json` already exists (for example, when the models were included in the submitted folder). Otherwise, open the repository's [**Releases**](https://github.com/WEIHE6625/FYP/releases/tag/crypto-models-v1) page on GitHub, download `crypto_models.zip` (592 MB) from the release **crypto-models-v1**, and extract it into `models\crypto`:
 
 ```powershell
@@ -65,14 +67,31 @@ Expand-Archive -Path $HOME\Downloads\crypto_models.zip -DestinationPath models\c
 
 With the GitHub CLI, `gh release download crypto-models-v1 -p crypto_models.zip -R WEIHE6625/FYP` downloads the same file. Afterwards `models\crypto\manifest.json` must exist, next to the `live`, `inputs`, `kronos`, `policies` and `scalers` folders. The ZIP holds the forecasting models, the PPO agents and a checksum manifest. The app checks every file against the manifest, so do not edit the files.
 
-**Step 5. Install the stock data.** The stock models are already in `models\stock\releases\original`. The stock price history is too large for Git and comes from the stock developer: copy `stock_prices.csv` into `data\stock\raw\` and `panel_features.npz` into `data\stock\processed\`. Then verify the data and register the six stock models (first installation only):
+**Step 5. Verify the stock data and register the stock models (first installation only).** The six pretrained XGBoost models are already in `models\stock\releases\original`. No model training or GPU is required to install the stock module.
+
+For a fresh installation, the stock data must be the exact original 2016–2025 research snapshot, not a later download or an updated live cache. Check the following files:
+
+| Required file | Purpose |
+| --- | --- |
+| `data/stock/raw/stock_prices.csv` | Original daily OHLCV data for the 20 stocks and SPY, ending 31 December 2025 |
+| `data/stock/processed/panel_features.npz` | Original processed panel of 196 candidate features |
+| `data/stock/raw/model_tickers.json`, `stock_manifest.json` | Original ticker order and source checksums |
+| `models/stock/releases/original/` | Six trained models, their settings and manifest |
+
+If the two data files are missing (for example, after cloning the repository) or have already been refreshed beyond the original research period, obtain the exact original files from the stock developer's research package, `project.zip`. Extract that archive separately. Copy `data/raw/ohlcv_2016_2025.csv` from the research folder to `data/stock/raw/stock_prices.csv` in this application, and copy `data/processed/panel_features.npz` to `data/stock/processed/panel_features.npz`. Keep the original manifests and ticker order unchanged. Back up any updated data before replacing it. The Git ignore rules exclude these two data files by default.
+
+**Important:** The current submitted application ZIP contains an updated stock cache through 9 December 2026, rather than the original snapshot. It therefore needs the original two files restored before a fresh installation can pass the check below. The research package is separate from the application ZIP.
+
+Once the original files are in place, run:
 
 ```powershell
 python -m scripts.check_stock_integration
 python -m scripts.import_models models/stock/releases/original
 ```
 
-The check writes `parity_check.json`. Do not edit it or the checksums to make the check pass. The crypto pages work without this step.
+The first command checks the original data hashes, regenerates features in a temporary directory and compares the six models' inputs and predictions against the research references. It writes `models/stock/releases/original/parity_check.json` when successful. The second command registers and activates all six models in the local database. Run them in this order and only proceed to step 6 after both succeed. Do not edit the marker or checksums to make the check pass.
+
+Keep a separate backup of the verified original data: later market updates extend the raw data and regenerate the panel. The original parity check is not intended for an already-updated cache. If the six models are already registered and working in your own installation, skip this step. The crypto pages work without this step.
 
 **Step 6. Load the market data.** Download the latest crypto prices and start the crypto paper portfolios, then refresh the stock data:
 
@@ -84,6 +103,8 @@ python -m scripts.update_data
 
 The first `update_crypto` starts every crypto strategy's paper portfolio at the latest completed hour and can take several minutes. Later runs only catch up the missed hours. `update_data` needs the stock data of step 5; skip it if you only use the crypto pages.
 
+For the stock module, `update_data` downloads completed NYSE daily bars through Yahoo Finance (`yfinance`), extends the stored price history, regenerates the feature panel, updates the paper account valuation and saves the latest forecasts for the 20 stocks across all six horizons. No separate daily data download or feature engineering command is required. Opening the website alone does not schedule these updates.
+
 ## 3. Running the application
 
 ```powershell
@@ -93,9 +114,9 @@ python app.py
 
 Open http://127.0.0.1:5000 in a browser. Press `Ctrl+C` in PowerShell to stop the server. The database `data/investment.db` and its tables are created on the first start; no manual SQL is needed.
 
-The website only reads saved data. To bring prices and paper portfolios up to date, run the commands of step 6 again, or let Windows run them every hour (section 6).
+To bring prices and paper portfolios up to date, run the commands of step 6 again, or configure Windows Task Scheduler (section 6). Stock data is refreshed daily after the US market closes; historical stock forecasts and backtests can be calculated on demand from the saved data and original models. The stock **Update market data** button on Data & model status also starts the daily stock workflow.
 
-Optional settings, such as a different database location, go in a `.env` file; `.env.example` lists them.
+No `.env` file is required for normal operation. Optional settings, such as a different database location, go in a `.env` file; `.env.example` lists them. Leave the defaults unchanged for a standard installation.
 
 ## 4. Using the website
 
@@ -119,12 +140,16 @@ Stock dates follow NYSE sessions in USD. Crypto prices are in USDT; the crypto p
 Some quick examples:
 
 - **Stock forecast:** Stock prediction, select AAPL, Historical, 126 trading days and origin `2024-01-02`.
+- **Latest stock forecast:** Stock prediction, select a stock and horizon, choose Current paper trading, then click **View forecast**. Run **Update market data** on Data & model status first if no current forecast is available.
+- **Stock automatic backtest:** Stock backtesting, Automatic backtesting, select 2024-01-02 to 2025-12-31, 10,000 USD, 126 trading days, Monthly rebalancing and fee 0.10%, then click **Run backtest**. Review the portfolio, SPY and equal-weight performance, and export the performance or trades CSV if needed.
 - **Stock simulation:** Stock backtesting, Interactive simulation, 2024-01-02 to 2025-12-31, 10,000 USD, 126 trading days, fee 0.10%, then **Start simulation**, **Initialize portfolio** and **Advance simulation**.
 - **Crypto backtest:** Crypto backtesting, keep the default dates and click **Run backtest**. Choose a strategy and seed to see its orders, equity and holdings.
 
+Stock prices come from saved completed daily bars, not an intraday live feed. The prices page displays market prices when raw close is available; the forecasting and portfolio calculations use consistently adjusted prices. SPY is the market reference and benchmark, not a stock forecast target or a portfolio allocation asset.
+
 ## 5. Files in this project
 
-Generated files are not part of the project: `.venv/`, `data/investment.db`, `logs/` and `__pycache__/` folders are created when the app runs.
+Generated files such as `.venv/`, `data/investment.db`, `logs/` and `__pycache__/` are normally kept out of Git. A ZIP of an existing local installation may still include databases, caches or logs. For a clean installation, follow the fresh-installation note in section 2.
 
 ### Top level
 
@@ -158,6 +183,26 @@ Generated files are not part of the project: `.venv/`, `data/investment.db`, `lo
 | `data/stock/` | Stock price history (`raw/`) and model features (`processed/`) |
 | `data/crypto_live/` | Crypto agent inputs after the research holdout, written by `update_crypto` |
 
+### Stock services (`services/stock/`)
+
+| File | Purpose |
+| --- | --- |
+| `data.py` | Downloads daily stock and SPY prices, checks completed NYSE sessions and extends the stored adjusted-price history |
+| `market_prices.py` | Reads saved daily bars for the stock prices page |
+| `features/` | Calculates and regenerates the 196-feature panel; `preprocess.py` prepares the aligned data, `technical.py` and `additional.py` compute features, and `pipeline.py` rebuilds the panel |
+| `panel.py` | Loads the processed panel and constructs XGBoost inputs using the saved model window and feature order |
+| `prediction.py` | Verifies and registers model releases, generates current forecasts and records actual returns when targets mature |
+| `history.py` | Generates historical forecasts with the original release and prepares forecast charts and metrics |
+| `portfolio.py` | Calculates constrained Maximum Sharpe portfolio weights |
+| `account.py` | Manages the stock paper account, virtual funding, eligibility and account resets |
+| `workflow.py` | Coordinates allocation previews, rebalancing, simulated fills and account valuation |
+| `backtest.py` | Runs automatic historical portfolio backtests and benchmark comparisons |
+| `simulation.py` | Manages the independent interactive historical simulation, state, advances and undo |
+| `training.py` | Retrains candidate XGBoost models on CPU, compares validation results with active models and handles manual review |
+| `automation.py` | Launches background stock jobs and reads actual Windows scheduled-task status |
+
+The supporting `services/trading/` package handles simulated order execution, fees, the paper broker and portfolio valuation. `routes/stock.py` serves the stock pages, while `routes/actions.py` handles their state-changing actions and CSV exports.
+
 ### Crypto services (`services/crypto/`)
 
 | File | Purpose |
@@ -186,6 +231,7 @@ Generated files are not part of the project: `.venv/`, `data/investment.db`, `lo
 | `daily_jobs.py`, `jobs.py` | Run the daily stock jobs in order and record each job |
 | `check_stock_integration.py`, `stock_reference.json` | Verify the stock data against the original research results |
 | `import_models.py` | Registers the verified stock models |
+| `register_stock_daily_task.ps1` | Creates the daily Windows task for stock updates |
 | `register_crypto_price_task.ps1`, `register_crypto_paper_task.ps1` | Create the hourly Windows tasks for the two crypto updates |
 | `crypto_jobs.py` | Runs the optional crypto adapter |
 | `export_lot_release.py`, `export_crypto_bundle.py`, `crypto_dashboard_forecasts.py` | Package trained crypto models into `models/crypto` (developers only, see section 7) |
@@ -209,7 +255,7 @@ Windows Task Scheduler can run the updates while you are signed in, even with th
 | Investment Lab Crypto Paper | 5 minutes past every hour, and at sign-in | `scripts.update_crypto` (needs PyTorch, installed by `requirements.txt`) |
 | Investment Lab Daily Jobs | 7 AM Malaysia time, and at sign-in | `run_daily_jobs.bat` (stock data, rebalancing, candidate retraining) |
 
-Both crypto scripts use the project `.venv`; pass `-PythonPath` to use another environment. Hours missed while the computer was off are caught up on the next run. Check a task with `Get-ScheduledTaskInfo -TaskName "Investment Lab Crypto Paper"`. The stock task is registered by hand; see [Stock scheduled task](#stock-scheduled-task).
+Both crypto scripts use the project `.venv`; pass `-PythonPath` to use another environment. Hours missed while the computer was off are caught up on the next run. Check a task with `Get-ScheduledTaskInfo -TaskName "Investment Lab Crypto Paper"`. For stock updates, complete the stock setup and run the registration command under [Stock scheduled task](#stock-scheduled-task).
 
 ## 7. Detailed notes
 
@@ -238,24 +284,47 @@ Historical prediction and backtesting use the original release (training cutoff 
 
 The run is saved in the `stock_simulation` table, so it survives a restart. It freezes adjusted prices, forecasts from the original models and covariance inputs when it starts, and uses only past data for decisions. SPY buys at the first execution and holds; equal weight rebalances on the same dates. Deposits and withdrawals scale the benchmarks proportionally without fees. Equity charts include funding, while time-weighted returns, risk statistics and drawdown exclude it, annualised over 252 sessions. Exports record the release and whether undo was used.
 
+### Stock model updates and review
+
+The original release is retained for historical predictions and backtests. Current paper trading uses the active release registered in the database. A candidate release can be trained locally on CPU at NYSE month-end or requested with **Train candidate** on Data & model status. The existing model settings and selected features are reused; this is not a rerun of the four-model research comparison or its hyperparameter search.
+
+Candidates are compared against the incumbent on the same final 21 mature forecast origins for each horizon, with overlapping fitting targets excluded. A new release can only be approved if independent mature observations are available and all six horizons meet the recorded validation RMSE gate (by default, candidate RMSE must not exceed incumbent RMSE). Approval or rejection is manual; an unsuccessful or rejected candidate does not replace the current models. If insufficient independent labels have matured, retain the active release and try again later, particularly for the longer horizons.
+
 ### Stock scheduled task
 
-The stock task `Investment Lab Daily Jobs` runs `update_data`, `rebalance_portfolios` and due candidate retraining at 7 AM Malaysia time, after the US close (4 or 5 AM MYT). If it already exists, leave it unchanged. Otherwise open Windows PowerShell as administrator under the intended Windows user, change to the project folder and run once:
+The stock task `Investment Lab Daily Jobs` runs `update_data`, `rebalance_portfolios` and due candidate retraining daily at 7 AM Malaysia time, after the regular US close (4 or 5 AM MYT), and at Windows sign-in. Complete stock installation (step 5) and the first market refresh (step 6) before registering it. The commands below use the computer's local time; set the Windows time zone to Malaysia if using the stated schedule.
+
+If the task already exists and points to the correct project folder, leave it unchanged. Otherwise open Windows PowerShell as administrator under the intended Windows user, change to the project folder and run once:
 
 ```powershell
-$name = "Investment Lab Daily Jobs"
-if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) { throw "Task already exists; inspect it instead." }
-$root = (Get-Location).Path
-if (!(Test-Path "$root\run_daily_jobs.bat") -or !(Test-Path "$root\.venv\Scripts\python.exe")) { throw "Open the project root and install dependencies first." }
-$action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\cmd.exe" -Argument ('/c "' + $root + '\run_daily_jobs.bat"') -WorkingDirectory $root
-$daily = New-ScheduledTaskTrigger -Daily -At 7am
-$logon = New-ScheduledTaskTrigger -AtLogOn -User (whoami)
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
-$principal = New-ScheduledTaskPrincipal -UserId (whoami) -LogonType Interactive
-Register-ScheduledTask -TaskName $name -Action $action -Trigger @($daily,$logon) -Settings $settings -Principal $principal
+.\scripts\register_stock_daily_task.ps1
 ```
 
-The jobs can also be run by hand: `.\run_daily_jobs.bat`, `python -m scripts.update_data`, `python -m scripts.rebalance_portfolios` or `python -m scripts.retrain_models --manual`. Completed periods are not repeated, and weekends may bring no new data. `LastTaskResult = 0` only confirms that the process ended; check the latest job on the website. Candidate retraining never activates a model by itself; review and approve it on Data & model status (`MAX_VALIDATION_RMSE_RATIO` in `.env` sets the allowed RMSE change).
+If PowerShell blocks the registration script, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` in the same PowerShell window and try again. The script does not overwrite an existing task.
+
+To inspect the task and test it manually:
+
+```powershell
+Get-ScheduledTask -TaskName "Investment Lab Daily Jobs"
+Get-ScheduledTaskInfo -TaskName "Investment Lab Daily Jobs"
+Start-ScheduledTask -TaskName "Investment Lab Daily Jobs"
+```
+
+The task uses the project's `.venv` through `run_daily_jobs.bat`. The Flask website does not need to be open. The computer must be powered on, have internet access and have the configured Windows user signed in for the interactive task to run. The task attempts to run when available or at the next sign-in after a missed run; it cannot execute while the computer is shut down. If the project folder moves, review the registered task's action and working directory before using it again.
+
+The jobs can also be run by hand from the project folder:
+
+```powershell
+.\run_daily_jobs.bat
+# Or run an individual stock operation:
+python -m scripts.update_data
+python -m scripts.rebalance_portfolios
+python -m scripts.retrain_models --manual
+```
+
+Use the batch file for the complete daily workflow. The default rebalancing and retraining commands only act when NYSE month-end is due; the manual retraining command requests a candidate outside that schedule. A successful market-data job is not repeated for the same completed session, and weekends or market holidays may bring no new data. A failed update stops the remaining daily workflow. Missed market data can be caught up on a later run, but missed paper trading execution opportunities are not reconstructed as fictitious trades.
+
+`LastTaskResult = 0` only confirms that the process ended; check the latest successful stock data date, automation history and any error messages on Data & model status. Stock job logs are in `logs/jobs.log`, and website-launched worker output is in `logs/worker.log`. Candidate retraining never activates a model by itself; review and approve it on Data & model status (`MAX_VALIDATION_RMSE_RATIO` in `.env` sets the allowed RMSE change, if customised).
 
 ### Crypto models and paper trading
 
@@ -299,7 +368,11 @@ Develop on a branch, run the tests and merge through a pull request. Keep databa
 | Crypto pages say no models are installed | Check that `models\crypto\manifest.json` exists (step 4) |
 | Crypto release checksum error | A model file was changed; extract `crypto_models.zip` again |
 | Stock pages are empty | Install the stock data and models (step 5), then run `python -m scripts.update_data` |
-| Stock checksum mismatch | Restore the exact original stock data snapshot; do not bypass the check |
+| Stock checksum mismatch | For a fresh installation, restore the original 2016–2025 files from the research package as described in step 5. The refreshed live cache is not valid input to the original parity check. Do not bypass the check. |
+| Stock parity check fails after restoring the original files | Confirm the original files and check dependency versions; the rebuilt features and reference predictions must agree before activation. |
+| Stock model path points to another computer | For a new installation, preserve the supplied database separately and register the original release using a fresh database and the original snapshot (step 5). Do not delete an existing shared ledger. |
+| No current stock forecast | Confirm six active models and a successful `python -m scripts.update_data` run; inspect Data & model status. |
+| Stock candidate cannot be trained or approved | Review the displayed error and validation results; keep the active release when mature independent observations are insufficient or the RMSE gate is not met. |
 | Stock portfolio stays in cash | Check for a pending allocation and the next completed trading session |
 | Prices or portfolios are not updating | Run the step 6 commands, or check the scheduled tasks (section 6) and Data & model status |
 | No new data at the weekend | The last trading period may already be processed |
