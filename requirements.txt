@@ -1,5 +1,10 @@
+# Install with: python -m pip install -r requirements.txt
+
+# Website, stock module and crypto module
 Flask>=3.0,<4
-numpy>=1.26,<3
+# NumPy 2.5 deprecates a time unit that pandas 2.3 still uses inside pd.Timedelta (many DeprecationWarnings,
+# and an error in a later NumPy). Pandas 3 fixes this; until the app moves to it, keep NumPy below 2.5.
+numpy>=1.26,<2.5
 pandas>=2.1,<3
 scipy>=1.11,<2
 xgboost>=2,<4
@@ -7,4 +12,13 @@ yfinance>=0.2.54,<2
 exchange-calendars>=4.5,<5
 python-dotenv>=1,<2
 filelock>=3.13,<4
+
+# Crypto Kronos models (strategy M6 in the hourly paper-trading update); a CPU build of PyTorch is enough
+torch>=2.4
+einops>=0.8
+huggingface_hub>=0.30
+safetensors>=0.4
+tqdm>=4.66
+
+# Tests
 pytest>=8,<10

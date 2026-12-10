@@ -14,7 +14,7 @@ if (!$PythonPath) {
 $interpreter = (Resolve-Path -LiteralPath $PythonPath).Path
 & $interpreter -c "import torch" 2>$null
 if ($LASTEXITCODE -ne 0) {
-    throw 'This Python environment has no PyTorch, which M6 (Kronos) needs. Pass -PythonPath of an environment with requirements-crypto.txt installed.'
+    throw 'This Python environment has no PyTorch, which M6 (Kronos) needs. Pass -PythonPath of an environment with requirements.txt installed.'
 }
 $interpreter = Join-Path (Split-Path -Parent $interpreter) 'pythonw.exe'
 if (!(Test-Path -LiteralPath $interpreter -PathType Leaf)) {

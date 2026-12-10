@@ -1,8 +1,0 @@
-# Install together with requirements.txt:  python -m pip install -r requirements.txt -r requirements-crypto.txt
-# Kronos strategies of a per-lot release (M6) need these to update the paper portfolios
-# (python -m scripts.update_crypto). The web pages and the backtest do not; a CPU build of PyTorch is enough.
-torch>=2.4
-einops>=0.8
-huggingface_hub>=0.30
-safetensors>=0.4
-tqdm>=4.66

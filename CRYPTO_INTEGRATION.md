@@ -57,7 +57,7 @@ Chapter 4 §4.4.6: three continuous actions in [-1,1]. Negative sells that fract
 | `services/crypto/` | Partner places reusable data collection, feature builders, prediction, policy, backtest and training modules here as needed; do not create redundant empty files |
 | `data/crypto/raw/`, `processed/` | Partner data cache; create folders when needed |
 | `models/crypto/` | Installed crypto release: `manifest.json` with checksums plus the exported models, from the crypto-models-v1 GitHub release |
-| `requirements-crypto.txt` | Partner fills verified runtime dependencies; stock requirements unchanged |
+| `requirements.txt` | One list of runtime dependencies for the stock and crypto modules |
 | `database/schema.sql`, `database/migrations/001_crypto_integration.sql`, `database/connection.py` | Shared schema and additive crypto tables |
 | `routes/crypto.py`, `templates/crypto_*.html` | Prepared read-only pages, metadata selectors, CSV exports; partner wires actual import/inference/replay/action controls after agreement |
 | `routes/dashboard.py`, `templates/dashboard.html`, `status.html`, `job_table.html`, `base.html` | Shared readiness/navigation/job history |
